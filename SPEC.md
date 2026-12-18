@@ -1,0 +1,203 @@
+# SPEC: Kanban-Board mit Backlog-Ansicht
+
+Stand: 18.12.2026
+
+## 1. Zweck
+
+Ein kleines Team plant seine Aufgaben gemeinsam an einem Bildschirm, zum Beispiel im Team-Meeting.
+
+- Das **Board** zeigt, woran gerade gearbeitet wird.
+- Das **Backlog** sammelt alle Aufgaben, die noch nicht auf dem Board sind. Dort werden sie nach Wichtigkeit sortiert.
+
+Die App läuft ohne Installation und ohne Server direkt im Browser.
+
+## 2. Nutzer
+
+- **Ein kleines Team (etwa 2 bis 8 Personen) an einem gemeinsamen Gerät.** Eine Person bedient die App, die anderen schauen mit.
+- Es gibt keine Anmeldung und keine Benutzerkonten. Wer eine Aufgabe übernimmt, wird als Name auf der Karte eingetragen.
+- Die Nutzer haben keine technischen Vorkenntnisse. Die Bedienung muss ohne Anleitung klar sein.
+
+## 3. Funktionen
+
+### Muss
+
+**Karten (Aufgaben)**
+- M1: Eine Karte anlegen, bearbeiten und löschen. Vor dem Löschen kommt eine Rückfrage.
+- M2: Eine Karte hat diese Felder:
+  - **Titel**: Pflichtfeld
+  - **Beschreibung**: optional, mehrzeiliger Text
+  - **Zuständige Person**: optional, Freitext
+  - **Priorität**: hoch, mittel oder niedrig, Standard ist mittel
+  - **Fälligkeitsdatum**: optional
+- M3: Auf der Karte sieht man Titel, Person, Priorität (als Farbe oder Symbol) und Fälligkeitsdatum. Ein Klick öffnet die Karte zum Bearbeiten.
+- M4: Überfällige Karten sind deutlich markiert (Datum liegt vor heute und die Karte ist nicht in der letzten Spalte).
+- M5: Beim Eintippen der Person schlägt die App die Namen vor, die schon auf anderen Karten stehen. Das verhindert Tippfehler.
+
+**Board und Spalten**
+- M6: Das Board zeigt alle Spalten nebeneinander mit ihren Karten. Jede Spalte zeigt, wie viele Karten sie hat.
+- M7: Spalten sind frei anpassbar: anlegen, umbenennen, löschen und nach links oder rechts verschieben.
+- M8: Eine Spalte mit Karten löschen: Nach einer Rückfrage wandern ihre Karten zurück ins Backlog. Es geht nie eine Karte verloren.
+- M9: Beim ersten Start gibt es drei Spalten: „Zu erledigen“, „In Arbeit“ und „Erledigt“.
+- M10: Eine Karte lässt sich ohne Maus-Ziehen verschieben: Im Bearbeiten-Fenster wählt man das Ziel aus einer Liste (Backlog oder eine Spalte).
+
+**Backlog**
+- M11: Das Backlog ist eine eigene Ansicht. Man wechselt oben über zwei Reiter: „Board“ und „Backlog“.
+- M12: Das Backlog zeigt alle Karten, die nicht auf dem Board sind, als Liste. Sortiert wird nach Priorität (hoch zuerst), dann nach Fälligkeitsdatum (früheste zuerst, ohne Datum zuletzt).
+- M13: Neue Karten landen standardmäßig im Backlog.
+- M14: Jede Backlog-Karte hat einen Knopf „Aufs Board“. Er schiebt die Karte in die erste Spalte des Boards.
+- M15: Eine Karte auf dem Board lässt sich zurück ins Backlog legen.
+
+**Speichern**
+- M16: Jede Änderung wird sofort automatisch im Browser gespeichert. Nach dem Neuladen ist alles noch da.
+- M17: **Export**: Ein Knopf lädt alle Daten als Datei herunter (JSON, Name z. B. `kanban-2026-12-18.json`).
+- M18: **Import**: Ein Knopf liest eine solche Datei wieder ein. Vorher fragt die App: „Aktuelle Daten werden ersetzt. Fortfahren?“ Eine ungültige Datei wird abgelehnt, mit einer verständlichen Meldung. Die vorhandenen Daten bleiben dabei unverändert.
+
+### Soll: die zwei sichtbaren Highlights
+
+**Highlight 1: Drag & Drop mit Animation**
+- S1: Karten lassen sich mit der Maus zwischen Spalten und innerhalb einer Spalte ziehen.
+- S2: Beim Ziehen zeigt ein Platzhalter, wo die Karte landen wird. Die Zielspalte leuchtet leicht auf.
+- S3: Beim Loslassen gleitet die Karte weich an ihren Platz, die anderen Karten rücken sanft nach.
+- S4: Die Reihenfolge innerhalb einer Spalte bleibt gespeichert.
+
+**Highlight 2: Filter nach Person**
+- S5: Über dem Board und dem Backlog steht eine Leiste mit allen Personen, die auf Karten vorkommen. Dazu kommt „Ohne Person“.
+- S6: Jede Person bekommt automatisch eine eigene Farbe. Diese Farbe erscheint als kleines Namens-Kennzeichen auf ihren Karten.
+- S7: Ein Klick auf eine Person hebt ihre Karten hervor. Alle anderen Karten werden blass, bleiben aber sichtbar. Ein zweiter Klick oder „Alle“ hebt den Filter auf.
+- S8: Namen werden beim Vergleich großzügig behandelt: „Anna“, „anna“ und „ Anna “ gelten als dieselbe Person. Angezeigt wird die Schreibweise, die zuerst vorkam.
+
+### Bewusst nicht
+
+Diese Punkte bauen wir absichtlich nicht, damit die App in einer Runde fertig wird:
+
+- Anmeldung, Benutzerkonten, Rechte
+- Server, Cloud, gleichzeitiges Arbeiten auf mehreren Geräten (Übertragen nur per Export und Import)
+- Mehrere Boards
+- Feste Team-Liste mit Personen-Verwaltung (Personen sind Freitext, siehe M5 und S8)
+- Drag & Drop auf Handy und Tablet (dort geht das Verschieben über M10)
+- Drag & Drop zwischen Backlog und Board (dafür gibt es die Knöpfe aus M14 und M15)
+- WIP-Limits, Statistiken, Fortschrittsbalken
+- Etiketten oder Tags, Unteraufgaben, Kommentare, Dateianhänge
+- Rückgängig machen (Undo), Änderungsverlauf
+- Suche im Text
+- Dunkles Design (Dark Mode), mehrere Sprachen
+
+## 4. Daten
+
+Alle Daten liegen als ein Objekt im `localStorage` des Browsers, unter dem Schlüssel `kanban-board-v1`. Die Export-Datei hat genau denselben Aufbau.
+
+```json
+{
+  "version": 1,
+  "columns": [
+    { "id": "c1", "name": "Zu erledigen" },
+    { "id": "c2", "name": "In Arbeit" },
+    { "id": "c3", "name": "Erledigt" }
+  ],
+  "cards": [
+    {
+      "id": "k1",
+      "title": "Startseite entwerfen",
+      "description": "Erste Skizze für das Meeting",
+      "assignee": "Anna",
+      "priority": "hoch",
+      "due": "2026-12-20",
+      "location": "c2",
+      "order": 0,
+      "createdAt": "2026-12-18T10:00:00.000Z"
+    }
+  ]
+}
+```
+
+| Feld | Bedeutung |
+|---|---|
+| `columns` | Spalten in der Reihenfolge, wie sie auf dem Board stehen |
+| `location` | `"backlog"` oder die `id` einer Spalte |
+| `order` | Position der Karte in ihrer Spalte (0 = oben) |
+| `priority` | `"hoch"`, `"mittel"` oder `"niedrig"` |
+| `due` | Datum als `JJJJ-MM-TT` oder `null` |
+| `assignee` | Freitext oder `""` |
+
+Regeln:
+- IDs werden von der App erzeugt und sind eindeutig.
+- Die Personen-Liste für den Filter wird nicht gespeichert. Die App bildet sie jedes Mal aus den Karten.
+- Beim Import prüft die App: Gibt es `version`, `columns` und `cards`? Hat jede Karte einen Titel und eine gültige `location`? Wenn nicht, wird die Datei abgelehnt.
+
+## 5. Oberfläche
+
+```
++--------------------------------------------------------------------+
+|  Kanban-Board        [ Board | Backlog ]     [Export] [Import]     |
+|  Person:  (Alle) (Anna) (Ben) (Clara) (Ohne Person)                |
++--------------------------------------------------------------------+
+|  Zu erledigen (3) |  In Arbeit (2)    |  Erledigt (1)    | [+ Spalte]
+|  +-------------+  |  +-------------+  |  +------------+  |
+|  | Titel       |  |  | Titel    !  |  |  | Titel      |  |
+|  | (Anna) 20.12|  |  | (Ben)       |  |  |            |  |
+|  +-------------+  |  +-------------+  |  +------------+  |
++--------------------------------------------------------------------+
+```
+
+- **Kopfzeile:** App-Name, Umschalter „Board“ / „Backlog“, Knöpfe „Export“ und „Import“.
+- **Filterleiste:** Personen als farbige Knöpfe (Highlight 2).
+- **Board:** Spalten nebeneinander. Bei vielen Spalten scrollt das Board waagerecht. Jede Spalte hat oben ihren Namen, die Kartenzahl und ein kleines Menü (umbenennen, nach links, nach rechts, löschen).
+- **Backlog:** Eine Liste in voller Breite mit dem Knopf „+ Neue Aufgabe“ oben. Jede Zeile zeigt Titel, Person, Priorität, Datum und den Knopf „Aufs Board“.
+- **Bearbeiten-Fenster:** Ein Dialog über der Seite mit allen Feldern, dem Ziel aus M10 sowie den Knöpfen „Speichern“, „Abbrechen“ und „Löschen“.
+- **Gestaltung:** Ruhig und hell, gut lesbar aus etwas Abstand (Bildschirm im Meeting). Priorität hoch ist rot, mittel gelb, niedrig grau. Überfällig wird mit rotem Rand und Datum hervorgehoben.
+- **Sprache:** Alle Texte in der App sind auf Deutsch.
+- **Tastatur:** Alle Knöpfe und Felder sind mit der Tabulator-Taste erreichbar. Escape schließt den Dialog.
+
+## 6. Technik und Grenzen
+
+**Technik**
+- Nur HTML, CSS und JavaScript, ohne externe Bibliotheken, ohne CDN-Links und ohne Build-Schritt (siehe [CLAUDE.md](CLAUDE.md)).
+- Drei Dateien: `index.html`, `style.css`, `app.js`. Die bisherige `index.html` mit „Hallo“ wird ersetzt.
+- Die App startet per Doppelklick auf `index.html` (Adresse beginnt mit `file://`). Darum werden **keine JavaScript-Module** (`type="module"`) verwendet, denn die blockiert der Browser bei `file://`.
+- Drag & Drop nutzt die eingebaute Drag-and-Drop-Funktion des Browsers. Die Animationen entstehen mit CSS-Übergängen.
+- Datum: das eingebaute Datumsfeld des Browsers (`<input type="date">`).
+- Keine Passwörter, Schlüssel oder Zugangsdaten in Dateien.
+
+**Grenzen**
+- Läuft in aktuellen Versionen von Chrome, Edge und Firefox auf dem Desktop.
+- Die Daten gehören zu genau einem Browser auf einem Gerät. Wer die Browserdaten löscht, verliert sie, außer es gibt einen Export.
+- Ausgelegt auf etwa 200 Karten und 10 Spalten. Darüber kann es langsamer werden.
+- Zwei Browser-Tabs mit der App gleichzeitig können sich gegenseitig überschreiben. Hinweis: nur einen Tab offen halten.
+
+## 7. Abnahmekriterien
+
+Die App ist fertig, wenn alle Punkte zutreffen.
+
+**Grundlagen**
+- [ ] A1: Doppelklick auf `index.html` öffnet die App ohne Fehler in der Browser-Konsole.
+- [ ] A2: Beim ersten Start gibt es die Spalten „Zu erledigen“, „In Arbeit“ und „Erledigt“ und ein leeres Backlog.
+- [ ] A3: Im Projekt gibt es keine externen Links zu Skripten, Stylesheets oder Schriften.
+
+**Karten und Backlog**
+- [ ] A4: Ohne Titel lässt sich keine Karte speichern. Mit Titel landet die neue Karte im Backlog.
+- [ ] A5: Drei Karten mit den Prioritäten niedrig, hoch und mittel stehen im Backlog in der Reihenfolge hoch, mittel, niedrig.
+- [ ] A6: „Aufs Board“ verschiebt eine Karte in die erste Spalte. Im Backlog ist sie danach nicht mehr.
+- [ ] A7: Eine Karte mit dem Datum von gestern in „In Arbeit“ ist als überfällig markiert. In „Erledigt“ ist sie es nicht.
+- [ ] A8: Nach „Anna“ auf einer Karte wird beim Tippen von „An“ auf der nächsten Karte „Anna“ vorgeschlagen.
+
+**Spalten**
+- [ ] A9: Eine neue Spalte „In Prüfung“ lässt sich anlegen, umbenennen und zwischen „In Arbeit“ und „Erledigt“ schieben.
+- [ ] A10: Wenn man eine Spalte mit zwei Karten löscht, stehen beide Karten danach im Backlog.
+
+**Speichern**
+- [ ] A11: Nach dem Neuladen der Seite (F5) sind alle Karten, Spalten und Reihenfolgen unverändert.
+- [ ] A12: Wenn man exportiert, alles löscht und dann importiert, ist der alte Stand vollständig zurück.
+- [ ] A13: Der Import einer beliebigen Textdatei zeigt eine Fehlermeldung und ändert nichts.
+
+**Highlight 1: Drag & Drop**
+- [ ] A14: Eine Karte lässt sich mit der Maus von „Zu erledigen“ nach „In Arbeit“ ziehen. Ein Platzhalter zeigt vorher die Landestelle.
+- [ ] A15: Innerhalb einer Spalte lässt sich eine Karte von Platz 3 auf Platz 1 ziehen, und das bleibt nach dem Neuladen so.
+- [ ] A16: Die Karte springt nicht, sondern gleitet sichtbar an ihren Platz.
+
+**Highlight 2: Filter nach Person**
+- [ ] A17: Bei Karten von „Anna“, „anna“ und „Ben“ zeigt die Filterleiste genau „Anna“, „Ben“ und „Ohne Person“ (sofern es Karten ohne Person gibt).
+- [ ] A18: Ein Klick auf „Anna“ macht alle anderen Karten blass, auf dem Board und im Backlog. Ein zweiter Klick hebt das auf.
+- [ ] A19: Alle Karten von „Anna“ tragen ein Kennzeichen in derselben Farbe, auch nach dem Neuladen.
+
+**Bedienung**
+- [ ] A20: Eine Karte lässt sich ohne Maus verschieben: mit Tabulator zur Karte, Enter öffnet den Dialog, Ziel wählen, speichern.
