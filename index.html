@@ -5,11 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Kanban-Board</title>
   <!-- ?v=… bei jeder Änderung an style.css oder app.js erhöhen, damit der Browser die neue Datei lädt -->
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <header class="app-header">
     <h1 class="app-title">Kanban-Board</h1>
+
+    <div class="space-switch" role="group" aria-label="Space">
+      <label class="space-label" for="space-select">Space</label>
+      <select id="space-select" class="space-select"></select>
+      <button type="button" class="icon-btn" id="space-new" title="Neuen Space anlegen" aria-label="Neuen Space anlegen">＋</button>
+      <button type="button" class="icon-btn" id="space-rename" title="Space umbenennen" aria-label="Space umbenennen">✎</button>
+      <button type="button" class="icon-btn" id="space-delete" title="Space löschen" aria-label="Space löschen">✕</button>
+    </div>
 
     <nav class="tabs" role="tablist" aria-label="Ansicht wählen">
       <button type="button" class="tab" role="tab" id="tab-board" aria-controls="view-board" aria-selected="true">Board</button>
@@ -22,8 +30,8 @@
 
     <div class="header-actions">
       <button type="button" class="btn primary" id="btn-new">+ Neue Aufgabe</button>
-      <button type="button" class="btn" id="btn-export" title="Alle Daten als Datei herunterladen">Export</button>
-      <button type="button" class="btn" id="btn-import" title="Daten aus einer Export-Datei laden">Import</button>
+      <button type="button" class="btn" id="btn-export" title="Aktuellen Space als Datei herunterladen">Export</button>
+      <button type="button" class="btn" id="btn-import" title="Export-Datei als neuen Space laden">Import</button>
       <input type="file" id="import-file" accept=".json,application/json" hidden>
     </div>
   </header>
@@ -207,6 +215,6 @@
   <datalist id="person-list"></datalist>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

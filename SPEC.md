@@ -51,8 +51,8 @@ Die App läuft ohne Installation und ohne Server direkt im Browser.
 
 **Speichern**
 - M16: Jede Änderung wird sofort automatisch im Browser gespeichert. Nach dem Neuladen ist alles noch da.
-- M17: **Export**: Ein Knopf lädt alle Daten als Datei herunter (JSON, Name z. B. `kanban-2026-12-18.json`).
-- M18: **Import**: Ein Knopf liest eine solche Datei wieder ein. Vorher fragt die App: „Aktuelle Daten werden ersetzt. Fortfahren?“ Eine ungültige Datei wird abgelehnt, mit einer verständlichen Meldung. Die vorhandenen Daten bleiben dabei unverändert.
+- M17: **Export**: Ein Knopf lädt den **aktuellen Space** als Datei herunter (JSON, Name z. B. `kanban-projekt-a-2026-12-18.json`). *Geändert mit den Spaces, siehe P6.*
+- M18: **Import**: Ein Knopf liest eine solche Datei ein und legt daraus einen **neuen Space** an. Bestehende Spaces bleiben unberührt, darum gibt es keine Rückfrage. Eine ungültige Datei wird abgelehnt, mit einer verständlichen Meldung, und es ändert sich nichts. *Geändert mit den Spaces, siehe P7.*
 
 ### Soll: die zwei sichtbaren Highlights
 
@@ -117,6 +117,21 @@ Dieser Teil kam nach dem Assistenten dazu (18.12.2026).
 - W9: **Tastatur:** Tab springt zu Elementen, Pfeiltasten verschieben (10 Pixel, mit Umschalt 1 Pixel), Entf löscht, Escape hebt die Auswahl auf. Kürzel: V, N, R, E, T, P für die Werkzeuge.
 - W10: Whiteboards werden mit den übrigen Daten im Browser gespeichert und sind in Export und Import enthalten.
 
+### Nachtrag: Spaces
+
+Dieser Teil kam nach dem Whiteboard dazu (18.12.2026). Ein **Space** ist ein Projekt, zum Beispiel „Projekt A“. Jeder Space hat eigene Spalten, Karten (Board und Backlog), ein eigenes Reporting und eigene Whiteboards.
+
+- P1: In der Kopfzeile steht links neben den Reitern die **Space-Auswahl** mit den Knöpfen ＋ (neu), ✎ (umbenennen) und ✕ (löschen). Die Liste ist alphabetisch sortiert.
+- P2: **Neuer Space:** Ein Name wird abgefragt (Vorschlag „Projekt N“). Der neue Space startet mit den drei Standardspalten und leerem Backlog. Die App wechselt sofort hinein.
+- P3: **Wechseln:** Board, Backlog, Reporting und Whiteboard zeigen danach die Daten des gewählten Space. Der gerade offene Reiter bleibt offen. Der Personen-Filter wird aufgehoben. Der Browser-Tab trägt den Namen des Space.
+- P4: **Löschen** fragt vorher nach und empfiehlt einen Export. Wird der letzte Space gelöscht, entsteht ein neuer, leerer „Mein Projekt“.
+- P5: Namen sind eindeutig. Ist ein Name schon vergeben, hängt die App „(2)“, „(3)“ … an.
+- P6: **Export** enthält nur den aktuellen Space samt Whiteboards und seinem Namen.
+- P7: **Import** legt immer einen neuen Space an. Sein Name kommt aus der Datei. Ältere Exporte ohne Namen bekommen den Dateinamen.
+- P8: Der **Assistent** antwortet immer zum aktuellen Space und sagt beim Wechsel Bescheid.
+- P9: **Umzug:** Daten aus der Zeit vor den Spaces werden beim ersten Start automatisch zum Space „Mein Projekt“. Der alte Speicher bleibt als Sicherung im Browser liegen.
+- P10: Mehrere Tabs: Jeder Tab bleibt in seinem Space, übernimmt aber Änderungen aus anderen Tabs.
+
 ### Bewusst nicht
 
 Diese Punkte bauen wir absichtlich nicht, damit die App in einer Runde fertig wird:
@@ -130,6 +145,7 @@ Diese Punkte bauen wir absichtlich nicht, damit die App in einer Runde fertig wi
 - WIP-Limits, Fortschrittsbalken
 - Reporting über frei wählbare Zeiträume, Ausdruck oder PDF-Export des Reportings
 - Ein KI-Chatbot (bräuchte Server und geheimen Schlüssel) und Änderungen am Board per Chat
+- Bei den Spaces: Export aller Spaces in einer Datei, Karten oder Whiteboards zwischen Spaces verschieben, Rechte oder Passwörter pro Space, eine Übersichtsseite mit Kacheln
 - Auf dem Whiteboard: Freihand-Zeichnen, Zoomen, Bilder einfügen, Speichern als Bild, mehrere Elemente gleichzeitig auswählen, gemeinsames Arbeiten von mehreren Geräten
 - Etiketten oder Tags, Unteraufgaben, Kommentare, Dateianhänge
 - Rückgängig machen auf Board und Backlog (gibt es nur auf dem Whiteboard, siehe W8), Änderungsverlauf
@@ -138,7 +154,21 @@ Diese Punkte bauen wir absichtlich nicht, damit die App in einer Runde fertig wi
 
 ## 4. Daten
 
-Alle Daten liegen als ein Objekt im `localStorage` des Browsers, unter dem Schlüssel `kanban-board-v1`. Die Export-Datei hat genau denselben Aufbau.
+Alle Spaces liegen als ein Objekt im `localStorage` des Browsers, unter dem Schlüssel `kanban-spaces-v1`:
+
+```json
+{
+  "version": 2,
+  "activeSpaceId": "s1",
+  "spaces": [
+    { "id": "s1", "name": "Projekt A", "createdAt": "2026-12-18T10:00:00.000Z", "data": { "version": 1, "columns": [], "cards": [], "whiteboards": [] } }
+  ]
+}
+```
+
+Das Feld `data` eines Space hat den Aufbau, der unten beschrieben ist. Die **Export-Datei** ist genau dieses `data`-Objekt plus `"name"` (Name des Space). Der frühere Schlüssel `kanban-board-v1` wird nur noch beim Umzug gelesen (P9).
+
+Aufbau der Daten eines Space:
 
 ```json
 {
@@ -218,7 +248,7 @@ Regeln:
 +--------------------------------------------------------------------+
 ```
 
-- **Kopfzeile:** App-Name, Umschalter „Board“ / „Backlog“, Knöpfe „Export“ und „Import“.
+- **Kopfzeile:** App-Name, Space-Auswahl (P1), Reiter „Board“, „Backlog“, „Reporting“ und „Whiteboard“, Knöpfe „+ Neue Aufgabe“, „Export“ und „Import“.
 - **Filterleiste:** Personen als farbige Knöpfe (Highlight 2).
 - **Board:** Spalten nebeneinander. Bei vielen Spalten scrollt das Board waagerecht. Jede Spalte hat oben ihren Namen, die Kartenzahl und ein kleines Menü (umbenennen, nach links, nach rechts, löschen).
 - **Backlog:** Eine Liste in voller Breite mit dem Knopf „+ Neue Aufgabe“ oben. Jede Zeile zeigt Titel, Person, Priorität, Datum und den Knopf „Aufs Board“.
@@ -266,7 +296,7 @@ Die App ist fertig, wenn alle Punkte zutreffen.
 
 **Speichern**
 - [ ] A11: Nach dem Neuladen der Seite (F5) sind alle Karten, Spalten und Reihenfolgen unverändert.
-- [ ] A12: Wenn man exportiert, alles löscht und dann importiert, ist der alte Stand vollständig zurück.
+- [ ] A12: Exportiert man einen Space und importiert die Datei wieder, entsteht ein neuer Space mit genau demselben Inhalt (Karten, Spalten, Whiteboards). Der ursprüngliche Space bleibt unverändert.
 - [ ] A13: Der Import einer beliebigen Textdatei zeigt eine Fehlermeldung und ändert nichts.
 
 **Highlight 1: Drag & Drop**
@@ -309,3 +339,12 @@ Die App ist fertig, wenn alle Punkte zutreffen.
 - [ ] A40: Ein angeklickter Pfeil lässt sich mit Entf löschen, und Strg + Z holt ihn zurück.
 - [ ] A41: Ein zweites Whiteboard lässt sich anlegen. Beim Hin- und Herwechseln bleibt der Inhalt beider erhalten, auch nach dem Neuladen.
 - [ ] A42: Export und anschließender Import stellen auch die Whiteboards vollständig wieder her.
+
+**Spaces**
+- [ ] A43: Beim ersten Start gibt es genau einen Space „Mein Projekt“. Hatte man schon Daten aus der Zeit vor den Spaces, stecken sie vollständig darin.
+- [ ] A44: Ein neuer Space „Projekt B“ startet mit drei leeren Spalten, leerem Backlog und leerem Whiteboard. Die App zeigt ihn sofort an.
+- [ ] A45: Eine Aufgabe in „Projekt B“ taucht in „Projekt A“ nirgends auf: weder auf Board und Backlog noch im Reporting oder in Antworten des Assistenten.
+- [ ] A46: Nach dem Neuladen ist derselbe Space wieder aktiv, und alle Spaces sind vollständig da.
+- [ ] A47: Der Export-Dateiname enthält den Space-Namen, und die Datei enthält nur diesen Space.
+- [ ] A48: Ein Space lässt sich umbenennen. Der neue Name steht in der Auswahl und im Browser-Tab.
+- [ ] A49: Nach dem Löschen eines Space (mit Rückfrage) ist er aus der Auswahl verschwunden, und die App zeigt einen anderen Space.

@@ -7,7 +7,8 @@
 
   // ---------- Konstanten ----------
 
-  const STORAGE_KEY = 'kanban-board-v1';
+  const STORAGE_KEY = 'kanban-board-v1';  // alter Speicher (vor den Spaces), nur noch zum Umziehen
+  const SPACES_KEY = 'kanban-spaces-v1';  // aktueller Speicher mit allen Spaces
   const BACKLOG = 'backlog';
   const NO_PERSON = '__ohne_person__';
   const PRIORITIES = ['hoch', 'mittel', 'niedrig'];
@@ -31,7 +32,8 @@
 
   // ---------- Zustand ----------
 
-  let data = loadData();
+  let store = loadStore();        // alle Spaces
+  let data = activeSpace().data;  // Daten des aktuellen Space
   let currentView = 'board';
   let activeFilter = null; // null = alle, NO_PERSON oder ein Personen-Schlüssel
   let editingId = null;    // ID der Karte im Bearbeiten-Dialog (null = neue Karte)
@@ -231,23 +233,67 @@
     return { version: 1, columns, cards, whiteboards };
   }
 
-  function loadData() {
+  // ---------- Spaces: jeder Space hat eigene Spalten, Karten und Whiteboards ----------
+
+  function newSpace(name, spaceData) {
+    return { id: newId('s'), name, createdAt: new Date().toISOString(), data: spaceData };
+  }
+
+  /** Prüft den gesamten Speicher mit allen Spaces. Kaputte Spaces werden weggelassen. */
+  function validateStore(obj) {
+    if (!obj || obj.version !== 2 || !Array.isArray(obj.spaces)) return null;
+    const ids = new Set();
+    const spaces = [];
+    for (const s of obj.spaces) {
+      if (!s || typeof s.id !== 'string' || !s.id || ids.has(s.id) || typeof s.name !== 'string') continue;
+      const spaceData = validateData(s.data);
+      if (!spaceData) continue;
+      ids.add(s.id);
+      spaces.push({
+        id: s.id,
+        name: s.name.trim() || 'Ohne Namen',
+        createdAt: typeof s.createdAt === 'string' ? s.createdAt : new Date().toISOString(),
+        data: spaceData
+      });
+    }
+    if (!spaces.length) return null;
+    return { version: 2, activeSpaceId: ids.has(obj.activeSpaceId) ? obj.activeSpaceId : spaces[0].id, spaces };
+  }
+
+  function loadStore() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(SPACES_KEY);
       if (raw) {
-        const parsed = validateData(JSON.parse(raw));
+        const parsed = validateStore(JSON.parse(raw));
         if (parsed) return parsed;
       }
-    } catch (e) { /* kaputte Daten: mit Startdaten beginnen */ }
-    const fresh = defaultData();
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh)); } catch (e) { /* ignorieren */ }
+    } catch (e) { /* kaputte Daten: neu beginnen */ }
+
+    // Umzug: Daten aus der Zeit vor den Spaces werden zum ersten Space.
+    // Der alte Eintrag bleibt als Sicherung im Browser liegen.
+    let oldData = null;
+    try {
+      const old = localStorage.getItem(STORAGE_KEY);
+      if (old) oldData = validateData(JSON.parse(old));
+    } catch (e) { oldData = null; }
+
+    const space = newSpace('Mein Projekt', oldData || defaultData());
+    const fresh = { version: 2, activeSpaceId: space.id, spaces: [space] };
+    try { localStorage.setItem(SPACES_KEY, JSON.stringify(fresh)); } catch (e) { /* ignorieren */ }
     return fresh;
+  }
+
+  function activeSpace() {
+    return store.spaces.find((s) => s.id === store.activeSpaceId) || store.spaces[0];
   }
 
   function saveData() {
     syncDone();
+    const space = activeSpace();
+    space.data = data;
+    store.activeSpaceId = space.id;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      localStorage.setItem(SPACES_KEY, JSON.stringify(store));
     } catch (e) {
       showToast('Speichern im Browser ist fehlgeschlagen. Bitte exportieren Sie Ihre Daten.', true);
     }
@@ -1814,6 +1860,8 @@
 
   // Nach dem Schließen (auch mit Escape) den Fokus zur Karte zurückgeben
   cardDialog.addEventListener('close', () => {
+    // Verspätete Meldung, während der Dialog schon wieder offen ist: sonst ginge die bearbeitete Karte verloren
+    if (cardDialog.open) return;
     const id = editingId;
     editingId = null;
     if (!id || !focusCard(id)) $('#btn-new').focus();
@@ -1853,6 +1901,8 @@
   $('#name-cancel').addEventListener('click', () => nameDialog.close());
 
   nameDialog.addEventListener('close', () => {
+    // Eine verspätete Meldung von einem früheren Schließen ignorieren, wenn der Dialog schon wieder offen ist
+    if (nameDialog.open) return;
     if (nameResolve) {
       const resolve = nameResolve;
       nameResolve = null;
@@ -2103,19 +2153,38 @@
 
   // ---------- Export und Import ----------
 
+  /** Dateiname aus dem Space-Namen: „Projekt A“ → „projekt-a“. */
+  function fileSlug(name) {
+    return norm(name).replace(/ /g, '-').slice(0, 40) || 'space';
+  }
+
+  /** Exportiert nur den aktuellen Space. */
   function exportData() {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    finishEditing();
+    const space = activeSpace();
+    const content = Object.assign({ name: space.name }, data);
+    const blob = new Blob([JSON.stringify(content, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
-    const link = el('a', { href: url, download: 'kanban-' + todayStr() + '.json' });
+    const link = el('a', { href: url, download: 'kanban-' + fileSlug(space.name) + '-' + todayStr() + '.json' });
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast('Export erstellt: ' + data.cards.length + ' Karten, ' + data.columns.length + ' Spalten.');
+    showToast('Space „' + space.name + '“ exportiert: ' + data.cards.length + ' Karten, ' +
+      data.columns.length + ' Spalten, ' + data.whiteboards.length + ' Whiteboards.');
+  }
+
+  function uniqueSpaceName(base) {
+    const taken = new Set(store.spaces.map((s) => s.name.toLocaleLowerCase('de')));
+    if (!taken.has(base.toLocaleLowerCase('de'))) return base;
+    let i = 2;
+    while (taken.has((base + ' (' + i + ')').toLocaleLowerCase('de'))) i++;
+    return base + ' (' + i + ')';
   }
 
   const importInput = $('#import-file');
 
+  /** Ein Import legt immer einen neuen Space an. Bestehende Spaces bleiben unberührt. */
   importInput.addEventListener('change', () => {
     const file = importInput.files[0];
     importInput.value = ''; // damit dieselbe Datei erneut gewählt werden kann
@@ -2123,22 +2192,91 @@
 
     const reader = new FileReader();
     reader.onload = () => {
+      let raw = null;
       let parsed = null;
-      try { parsed = validateData(JSON.parse(reader.result)); } catch (e) { parsed = null; }
+      try {
+        raw = JSON.parse(reader.result);
+        parsed = validateData(raw);
+      } catch (e) { parsed = null; }
       if (!parsed) {
         showToast('Diese Datei ist kein gültiger Kanban-Export. Es wurde nichts geändert.', true);
         return;
       }
-      if (!confirm('Aktuelle Daten werden ersetzt. Fortfahren?')) return;
-      data = parsed;
-      activeFilter = null;
-      wbReset();
-      saveData();
-      render();
-      showToast('Import erfolgreich: ' + data.cards.length + ' Karten, ' + data.columns.length + ' Spalten.');
+      // Name aus der Datei; ältere Exporte haben keinen, dann zählt der Dateiname
+      const fromFile = typeof raw.name === 'string' && raw.name.trim()
+        ? raw.name.trim()
+        : file.name.replace(/\.json$/i, '').trim() || 'Importiert';
+      const space = newSpace(uniqueSpaceName(fromFile.slice(0, 60)), parsed);
+      store.spaces.push(space);
+      switchSpace(space.id);
+      showToast('Als neuer Space „' + space.name + '“ importiert: ' + parsed.cards.length + ' Karten, ' +
+        parsed.columns.length + ' Spalten, ' + parsed.whiteboards.length + ' Whiteboards.');
     };
     reader.onerror = () => showToast('Die Datei konnte nicht gelesen werden. Es wurde nichts geändert.', true);
     reader.readAsText(file);
+  });
+
+  // ---------- Spaces verwalten ----------
+
+  const spaceSelect = $('#space-select');
+
+  function renderSpaces() {
+    const space = activeSpace();
+    spaceSelect.replaceChildren(...[...store.spaces]
+      .sort((a, b) => a.name.localeCompare(b.name, 'de'))
+      .map((s) => el('option', { value: s.id }, s.name)));
+    spaceSelect.value = space.id;
+    document.title = space.name + ' – Kanban-Board';
+  }
+
+  /** Wechselt in einen anderen Space. Board, Backlog, Reporting und Whiteboard zeigen dann dessen Daten. */
+  function switchSpace(id) {
+    finishEditing();
+    if (cardDialog.open) cardDialog.close();
+    if (nameDialog.open) nameDialog.close();
+    const target = store.spaces.find((s) => s.id === id);
+    if (!target) return;
+    store.activeSpaceId = target.id;
+    data = target.data;
+    activeFilter = null;
+    tableViews.clear();
+    wb.boardId = null;
+    wbReset();
+    saveData();
+    renderSpaces();
+    render();
+    if (assistantGreeted) addMessage('bot', 'Sie sind jetzt im Space „' + target.name + '“. Meine Antworten beziehen sich ab jetzt auf ihn.');
+  }
+
+  spaceSelect.addEventListener('change', () => switchSpace(spaceSelect.value));
+
+  $('#space-new').addEventListener('click', async () => {
+    finishEditing();
+    const name = await askName('Neuer Space', uniqueSpaceName('Projekt ' + (store.spaces.length + 1)), 'Name des Space');
+    if (!name) return;
+    const space = newSpace(uniqueSpaceName(name), defaultData());
+    store.spaces.push(space);
+    switchSpace(space.id);
+    showToast('Space „' + space.name + '“ angelegt.');
+  });
+
+  $('#space-rename').addEventListener('click', async () => {
+    const space = activeSpace();
+    const name = await askName('Space umbenennen', space.name, 'Name des Space');
+    if (!name || name === space.name) return;
+    space.name = name;
+    saveData();
+    renderSpaces();
+  });
+
+  $('#space-delete').addEventListener('click', () => {
+    const space = activeSpace();
+    if (!confirm('Space „' + space.name + '“ löschen?\n\nBoard, Backlog und Whiteboards darin gehen verloren. ' +
+      'Tipp: Vorher mit „Export“ sichern.')) return;
+    store.spaces = store.spaces.filter((s) => s.id !== space.id);
+    if (!store.spaces.length) store.spaces.push(newSpace('Mein Projekt', defaultData()));
+    switchSpace(store.spaces[0].id);
+    showToast('Space „' + space.name + '“ gelöscht.');
   });
 
   // ---------- Ereignisse der Kopfzeile ----------
@@ -2154,14 +2292,19 @@
 
   // Wenn die App in einem zweiten Tab etwas ändert, hier nachziehen statt zu überschreiben
   window.addEventListener('storage', (e) => {
-    if (e.key !== STORAGE_KEY || drag || wb.drag || wb.editing) return;
-    data = loadData();
+    if (e.key !== SPACES_KEY || drag || wb.drag || wb.editing) return;
+    const myActiveId = store.activeSpaceId; // jeder Tab bleibt in seinem Space
+    store = loadStore();
+    if (store.spaces.some((s) => s.id === myActiveId)) store.activeSpaceId = myActiveId;
+    data = activeSpace().data;
     wbReset();
+    renderSpaces();
     render();
   });
 
   // ---------- Start ----------
 
   saveData(); // trägt bei älteren Daten das Feld „erledigt am“ nach
+  renderSpaces();
   render();
 })();
