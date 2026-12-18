@@ -81,6 +81,26 @@ Diese Seite kam nach dem ersten Bau dazu (18.12.2026).
 - R8: Der **Filter nach Person** wirkt auf die Kacheln, „Karten pro Ort“ und den Verlauf. „Arbeit pro Person“ zeigt immer alle, die gefilterte Person ist dort fett.
 - R9: Die App merkt sich, **wann eine Karte erledigt wurde** (siehe Daten: `doneAt`). Verlässt eine Karte die letzte Spalte, wird das Datum gelöscht.
 
+### Nachtrag: Assistent unten rechts
+
+Dieser Teil kam nach dem Reporting dazu (18.12.2026). Der Assistent arbeitet **ohne KI** mit festen Fragemustern. So braucht er keinen Server, keinen Schlüssel und keine Internetverbindung.
+
+- C1: Ein runder Knopf unten rechts öffnet und schließt ein Chatfenster. Escape schließt es ebenfalls.
+- C2: Beim ersten Öffnen begrüßt der Assistent. Unter dem Eingabefeld stehen anklickbare Vorschläge.
+- C3: Er versteht diese Fragen, auch klein geschrieben und ohne Umlaute:
+  - **Überfällig:** „Was ist überfällig?“
+  - **Person:** „Was hat Anna offen?“, „Ist bei Anna etwas überfällig?“, „Was hat Anna erledigt?“, „ohne Person“
+  - **Spalte:** „Was liegt in In Arbeit?“
+  - **Backlog:** „Was ist im Backlog am wichtigsten?“ (die 5 wichtigsten)
+  - **Bald fällig:** „Was ist diese Woche fällig?“ (nächste 7 Tage)
+  - **Erledigt:** „Was ist erledigt?“
+  - **Stand:** „Wie ist der Stand?“
+  - **Suche:** „Suche Startseite“ (in Titel und Beschreibung)
+  - **Hilfe:** „Hilfe“
+- C4: Antworten nennen die passenden Aufgaben (höchstens 8, danach „… und N weitere“). Ein Klick auf eine Aufgabe öffnet sie im Bearbeiten-Fenster.
+- C5: Versteht er eine Frage nicht, sagt er das freundlich und verweist auf die Vorschläge.
+- C6: Der Gesprächsverlauf wird nicht gespeichert. Nach dem Neuladen beginnt er neu.
+
 ### Bewusst nicht
 
 Diese Punkte bauen wir absichtlich nicht, damit die App in einer Runde fertig wird:
@@ -93,9 +113,10 @@ Diese Punkte bauen wir absichtlich nicht, damit die App in einer Runde fertig wi
 - Drag & Drop zwischen Backlog und Board (dafür gibt es die Knöpfe aus M14 und M15)
 - WIP-Limits, Fortschrittsbalken
 - Reporting über frei wählbare Zeiträume, Ausdruck oder PDF-Export des Reportings
+- Ein KI-Chatbot (bräuchte Server und geheimen Schlüssel) und Änderungen am Board per Chat
 - Etiketten oder Tags, Unteraufgaben, Kommentare, Dateianhänge
 - Rückgängig machen (Undo), Änderungsverlauf
-- Suche im Text
+- Ein eigenes Suchfeld auf dem Board (gesucht wird nur über den Assistenten, siehe C3)
 - Dunkles Design (Dark Mode), mehrere Sprachen
 
 ## 4. Daten
@@ -229,3 +250,12 @@ Die App ist fertig, wenn alle Punkte zutreffen.
 - [ ] A25: Zeigt man mit der Maus auf einen Balken, erscheint ein Hinweis mit Name und genauer Zahl.
 - [ ] A26: Mit Filter „Anna“ zeigen die Kacheln nur Annas Aufgaben, und ein Hinweis nennt den Filter.
 - [ ] A27: Ein alter Export ohne `doneAt` lässt sich weiterhin importieren.
+
+**Assistent**
+- [ ] A28: Ein Klick auf den runden Knopf unten rechts öffnet das Chatfenster, und der Cursor steht im Eingabefeld. Escape schließt es wieder.
+- [ ] A29: „Was ist überfällig?“ nennt genau die rot markierten Karten des Boards.
+- [ ] A30: „was hat anna offen“ (klein, ohne Satzzeichen) nennt Annas offene Aufgaben mit Anzahl.
+- [ ] A31: „Wie ist der Stand?“ nennt dieselben Zahlen wie die Kacheln im Reporting ohne Filter.
+- [ ] A32: Ein Klick auf eine Aufgabe in einer Antwort öffnet sie im Bearbeiten-Fenster.
+- [ ] A33: Eine unbekannte Frage („Wie wird das Wetter?“) bekommt eine freundliche Antwort mit Hinweis auf „Hilfe“.
+- [ ] A34: Der runde Knopf verdeckt im Backlog und im Reporting keinen Inhalt, auch ganz unten nicht.
