@@ -718,6 +718,269 @@
   reportRoot.addEventListener('focusout', hideTooltip);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTooltip(); });
 
+  // ---------- Assistent (ohne KI, feste Fragemuster) ----------
+
+  const fab = $('#assistant-fab');
+  const assistantPanel = $('#assistant-panel');
+  const assistantLog = $('#assistant-log');
+  const assistantSuggestions = $('#assistant-suggestions');
+  const assistantForm = $('#assistant-form');
+  const assistantInput = $('#assistant-input');
+  const MAX_LISTED = 8;
+  let assistantGreeted = false;
+
+  /** Vereinfacht Text für den Vergleich: klein, ohne Umlaute und Satzzeichen. */
+  function norm(text) {
+    return String(text).toLocaleLowerCase('de')
+      .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+      .replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  /** Kommt das Wort oder die Wortgruppe als Ganzes im Text vor? (beides schon vereinfacht) */
+  function hasWords(text, phrase) {
+    return phrase !== '' && (' ' + text + ' ').includes(' ' + phrase + ' ');
+  }
+
+  function locationName(card) {
+    if (card.location === BACKLOG) return 'Backlog';
+    const col = findColumn(card.location);
+    return col ? col.name : '?';
+  }
+
+  function byDue(a, b) {
+    if (a.due === b.due) return 0;
+    if (!a.due) return 1;
+    if (!b.due) return -1;
+    return a.due < b.due ? -1 : 1;
+  }
+
+  function cardOwnerKey(card) { return card.assignee ? personKey(card.assignee) : NO_PERSON; }
+
+  function helpText() {
+    const persons = [...getPersons().values()];
+    const name = persons[0] || 'Anna';
+    const col = data.columns[1] || data.columns[0];
+    return 'Ich beantworte Fragen zu Ihrem Board, zum Beispiel:\n' +
+      '• Was ist überfällig?\n' +
+      '• Was hat ' + name + ' offen?\n' +
+      (col ? '• Was liegt in „' + col.name + '“?\n' : '') +
+      '• Was ist im Backlog am wichtigsten?\n' +
+      '• Was ist diese Woche fällig?\n' +
+      '• Was ist erledigt?\n' +
+      '• Wie ist der Stand?\n' +
+      '• Suche Startseite\n' +
+      'Klicken Sie auf eine Aufgabe in meiner Antwort, um sie zu öffnen.';
+  }
+
+  /** Sucht die passende Antwort. Gibt { text, cards } zurück. */
+  function answer(question) {
+    const q = norm(question);
+    const persons = getPersons();
+    const today = todayStr();
+
+    if (!q) return { text: 'Bitte geben Sie eine Frage ein.' };
+    if (/^(hallo|hi|hey|moin|servus|guten (morgen|tag|abend))( |$)/.test(q)) {
+      return { text: 'Hallo! Fragen Sie mich etwas zu Ihrem Board, zum Beispiel „Was ist überfällig?“.' };
+    }
+    if (/(^| )danke/.test(q)) return { text: 'Gern geschehen!' };
+    if (/hilfe|was kannst|was kann ich|wie funktioniert|befehle/.test(q)) return { text: helpText() };
+
+    const wantsOverdue = /ueberfaellig|verspaetet|zu spaet|verpasst|ueberzogen/.test(q);
+    const wantsDone = /erledigt|fertig|geschafft|abgeschlossen/.test(q);
+
+    // 1. Fragen zu einer Person
+    let who = null;
+    if (/ohne person|niemand|nicht zugewiesen|unzugewiesen|keine person|ohne zustaendig/.test(q)) {
+      who = NO_PERSON;
+    } else {
+      const keys = [...persons.keys()].sort((a, b) => b.length - a.length);
+      who = keys.find((key) => hasWords(q, norm(key)) || hasWords(q, norm(key) + 's')) || null;
+    }
+    if (who) {
+      const label = who === NO_PERSON ? 'Ohne zuständige Person' : persons.get(who);
+      const mine = data.cards.filter((c) => cardOwnerKey(c) === who);
+      if (wantsOverdue) {
+        const list = mine.filter(isOverdue).sort(byDue);
+        return { text: label + ': ' + (list.length ? plural(list.length, 'Aufgabe', 'Aufgaben') + ' überfällig.' : 'nichts überfällig.'), cards: list };
+      }
+      if (wantsDone) {
+        const list = mine.filter(isDone);
+        return { text: label + ': ' + (list.length ? list.length + ' erledigt.' : 'noch nichts erledigt.'), cards: list };
+      }
+      const open = mine.filter((c) => !isDone(c)).sort(backlogSort);
+      const overdue = mine.filter(isOverdue).length;
+      return {
+        text: label + ': ' + open.length + ' offen, ' + (mine.length - open.length) + ' erledigt' +
+          (overdue ? ', davon ' + overdue + ' überfällig' : '') + '.' + (open.length ? '\nDie offenen Aufgaben:' : ''),
+        cards: open
+      };
+    }
+
+    // 2. Überfällige Aufgaben
+    if (wantsOverdue) {
+      const list = data.cards.filter(isOverdue).sort(byDue);
+      return list.length
+        ? { text: plural(list.length, 'Aufgabe ist', 'Aufgaben sind') + ' überfällig:', cards: list }
+        : { text: 'Es ist nichts überfällig. Gut gemacht!' };
+    }
+
+    // 3. Suche nach Text
+    const search = q.match(/^(suche?|finde|wo ist|wo liegt|gibt es)( nach)?( die| den| das| eine?n?)?( aufgabe| karte)? (.+)$/);
+    if (search) {
+      const term = search[5];
+      // Für die Antwort den Begriff so zeigen, wie er eingetippt wurde
+      const typed = question.replace(/[?!.„“"]/g, ' ').trim().split(/\s+/).slice(-term.split(' ').length).join(' ');
+      const list = data.cards.filter((c) => norm(c.title + ' ' + c.description).includes(term));
+      return list.length
+        ? { text: 'Zu „' + typed + '“ habe ich ' + plural(list.length, 'Aufgabe', 'Aufgaben') + ' gefunden:', cards: list }
+        : { text: 'Zu „' + typed + '“ habe ich keine Aufgabe gefunden.' };
+    }
+
+    // 4. Fragen zu einer Spalte
+    const columns = [...data.columns].sort((a, b) => b.name.length - a.name.length);
+    const col = columns.find((c) => hasWords(q, norm(c.name)));
+    if (col) {
+      const list = cardsIn(col.id);
+      return {
+        text: 'In „' + col.name + '“ ' + (list.length === 1 ? 'liegt ' : 'liegen ') + plural(list.length, 'Karte', 'Karten') + (list.length ? ':' : '.'),
+        cards: list
+      };
+    }
+
+    // 5. Backlog und Priorität
+    if (/backlog|als naechstes|naechste aufgabe|wichtigste|prioritaet|was sollen wir|was soll ich/.test(q)) {
+      const list = cardsIn(BACKLOG).sort(backlogSort);
+      return list.length
+        ? { text: 'Im Backlog ' + (list.length === 1 ? 'liegt ' : 'liegen ') + plural(list.length, 'Aufgabe', 'Aufgaben') + '. Am wichtigsten:', cards: list.slice(0, 5) }
+        : { text: 'Das Backlog ist leer.' };
+    }
+
+    // 6. Bald fällig
+    if (/diese woche|naechste woche|bald|faellig|deadline|termin|frist/.test(q)) {
+      const end = new Date();
+      end.setDate(end.getDate() + 7);
+      const limit = end.getFullYear() + '-' + pad(end.getMonth() + 1) + '-' + pad(end.getDate());
+      const list = data.cards.filter((c) => c.due && !isDone(c) && c.due >= today && c.due <= limit).sort(byDue);
+      return list.length
+        ? { text: 'In den nächsten 7 Tagen ' + (list.length === 1 ? 'ist ' : 'sind ') + plural(list.length, 'Aufgabe', 'Aufgaben') + ' fällig:', cards: list }
+        : { text: 'In den nächsten 7 Tagen ist nichts fällig.' };
+    }
+
+    // 7. Erledigtes
+    if (wantsDone) {
+      const list = data.cards.filter(isDone).sort((a, b) => ((a.doneAt || '') < (b.doneAt || '') ? 1 : -1));
+      return {
+        text: list.length + ' von ' + plural(data.cards.length, 'Aufgabe', 'Aufgaben') + ' erledigt (' + pct(list.length, data.cards.length) + ').' +
+          (list.length ? '\nZuletzt erledigt:' : ''),
+        cards: list
+      };
+    }
+
+    // 8. Überblick
+    if (/wie viele|anzahl|ueberblick|stand|status|zusammenfassung|wie laeuft|insgesamt|statistik/.test(q)) {
+      const total = data.cards.length;
+      const backlog = cardsIn(BACKLOG).length;
+      const done = data.cards.filter(isDone).length;
+      const overdue = data.cards.filter(isOverdue).length;
+      return {
+        text: 'Aktueller Stand:\n' +
+          '• ' + plural(total, 'Aufgabe', 'Aufgaben') + ' insgesamt\n' +
+          '• ' + backlog + ' im Backlog\n' +
+          '• ' + (total - backlog - done) + ' offen auf dem Board\n' +
+          '• ' + done + ' erledigt (' + pct(done, total) + ')\n' +
+          '• ' + overdue + ' überfällig' +
+          (overdue ? '\nFragen Sie „Was ist überfällig?“ für Details.' : '')
+      };
+    }
+
+    return { text: 'Das habe ich leider nicht verstanden. Probieren Sie einen Vorschlag unten oder schreiben Sie „Hilfe“.' };
+  }
+
+  function cardSummary(card) {
+    const persons = getPersons();
+    const overdue = isOverdue(card);
+    return el('span', { class: 'msg-card-meta' },
+      [
+        card.assignee ? persons.get(personKey(card.assignee)) || card.assignee : 'ohne Person',
+        PRIORITY_LABEL[card.priority],
+        locationName(card)
+      ].join(' · '),
+      card.due ? el('span', { class: overdue ? 'is-overdue' : null }, ' · ' + (overdue ? 'überfällig seit ' : 'fällig ') + formatDate(card.due)) : null
+    );
+  }
+
+  function addMessage(who, text, cards) {
+    const msg = el('div', { class: 'msg msg-' + who }, el('p', null, text));
+    if (cards && cards.length) {
+      msg.append(el('ul', { class: 'msg-cards' }, cards.slice(0, MAX_LISTED).map((card) => el('li', null,
+        el('button', {
+          type: 'button',
+          class: 'msg-card prio-' + card.priority,
+          'aria-label': card.title + ' öffnen',
+          onclick: () => openCardDialog(card.id)
+        }, el('span', { class: 'msg-card-title' }, card.title), cardSummary(card))
+      ))));
+      if (cards.length > MAX_LISTED) msg.append(el('p', { class: 'msg-more' }, '… und ' + (cards.length - MAX_LISTED) + ' weitere.'));
+    }
+    assistantLog.append(msg);
+    assistantLog.scrollTop = assistantLog.scrollHeight;
+  }
+
+  function ask(question) {
+    const text = question.trim();
+    if (!text) return;
+    addMessage('user', text);
+    const typing = el('div', { class: 'msg msg-bot typing', 'aria-hidden': 'true' }, el('span'), el('span'), el('span'));
+    assistantLog.append(typing);
+    assistantLog.scrollTop = assistantLog.scrollHeight;
+    setTimeout(() => {
+      typing.remove();
+      const reply = answer(text);
+      addMessage('bot', reply.text, reply.cards);
+      renderSuggestions();
+    }, reduceMotion() ? 0 : 400);
+  }
+
+  function renderSuggestions() {
+    const persons = [...getPersons().values()];
+    const list = ['Was ist überfällig?', 'Wie ist der Stand?', 'Was ist im Backlog am wichtigsten?', 'Was ist diese Woche fällig?'];
+    if (persons.length) list.splice(1, 0, 'Was hat ' + persons[0] + ' offen?');
+    list.push('Hilfe');
+    assistantSuggestions.replaceChildren(...list.map((s) =>
+      el('button', { type: 'button', class: 'suggestion', onclick: () => ask(s) }, s)));
+  }
+
+  function openAssistant() {
+    assistantPanel.hidden = false;
+    fab.setAttribute('aria-expanded', 'true');
+    fab.setAttribute('aria-label', 'Assistent schließen');
+    if (!assistantGreeted) {
+      assistantGreeted = true;
+      addMessage('bot', 'Hallo! Ich bin der Board-Assistent. Ich beantworte Fragen zu Ihren Aufgaben. ' +
+        'Tippen Sie eine Frage oder wählen Sie einen Vorschlag.');
+    }
+    renderSuggestions();
+    assistantInput.focus();
+  }
+
+  function closeAssistant() {
+    assistantPanel.hidden = true;
+    fab.setAttribute('aria-expanded', 'false');
+    fab.setAttribute('aria-label', 'Assistent öffnen');
+    fab.focus();
+  }
+
+  fab.addEventListener('click', () => (assistantPanel.hidden ? openAssistant() : closeAssistant()));
+  $('#assistant-close').addEventListener('click', closeAssistant);
+  assistantPanel.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); closeAssistant(); }
+  });
+  assistantForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    ask(assistantInput.value);
+    assistantInput.value = '';
+  });
+
   // ---------- Fokus ----------
 
   function focusCard(id) {
