@@ -517,6 +517,161 @@ body.is-dragging, body.is-dragging .card { cursor: grabbing; }
 .data-table td.num, .data-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .data-table tbody th { color: var(--text); font-weight: 400; }
 
+/* ---------- Whiteboard ---------- */
+
+/* Auf dem Whiteboard füllt die Fläche den Rest des Fensters; der Personen-Filter passt hier nicht */
+body[data-view="whiteboard"] { height: 100vh; overflow: hidden; }
+body[data-view="whiteboard"] .filter-bar { display: none; }
+#view-whiteboard:not([hidden]) { display: flex; flex-direction: column; }
+
+.wb { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+.wb-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 10px 24px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.wb-group { display: flex; align-items: center; gap: 6px; }
+.wb-select {
+  max-width: 220px;
+  padding: 0.35em 0.6em;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.wb-tools { padding: 3px; border-radius: 10px; background: var(--bg); gap: 2px; }
+.wb-tool {
+  padding: 0.35em 0.75em;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.9em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wb-tool:hover { color: var(--text); background: rgba(0, 0, 0, 0.05); }
+.wb-tool[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
+
+.wb-swatch {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--c-dark);
+  border-radius: 50%;
+  background: var(--c);
+  cursor: pointer;
+}
+.wb-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+
+.icon-btn:disabled, .btn:disabled { opacity: 0.4; cursor: default; }
+
+.wb-hint {
+  margin: 0;
+  padding: 6px 24px;
+  background: #f8fafc;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.wb-scroll { flex: 1; min-height: 0; overflow: auto; background: #eef0f3; }
+
+.wb-canvas {
+  position: relative;
+  width: 3000px;
+  height: 2000px;
+  background-color: #fff;
+  background-image: radial-gradient(#cbd5e1 1.2px, transparent 1.2px);
+  background-size: 24px 24px;
+  touch-action: none;
+}
+.wb-canvas:not([data-tool="select"]) { cursor: crosshair; }
+
+.wb-arrows { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.wb-arrow-line { stroke: #475569; stroke-width: 2; stroke-linecap: round; }
+.wb-arrow-hit { stroke: transparent; stroke-width: 14; cursor: pointer; }
+.wb-arrow.selected .wb-arrow-line { stroke: var(--accent); stroke-width: 3; }
+.wb-draft { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; }
+
+.wb-items { position: absolute; inset: 0; pointer-events: none; }
+
+.wb-item {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 12px;
+  text-align: center;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  cursor: move;
+  user-select: none;
+  pointer-events: auto;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.wb-canvas[data-tool="arrow"] .wb-item { cursor: crosshair; }
+.wb-text-content { width: 100%; max-height: 100%; white-space: pre-wrap; outline: none; }
+
+.wb-note {
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  background: var(--c);
+  border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12), 0 6px 14px rgba(15, 23, 42, 0.1);
+}
+.wb-rect { background: var(--c-light); border: 2px solid var(--c-dark); border-radius: 8px; }
+.wb-ellipse::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--c-light);
+  border: 2px solid var(--c-dark);
+}
+.wb-text-content { position: relative; }
+.wb-handle, .wb-badge { z-index: 1; }
+.wb-text { font-size: 19px; font-weight: 600; border: 1px dashed transparent; }
+.wb-text:hover { border-color: var(--border); }
+.wb-text .wb-text-content:empty::before { content: "Text"; color: var(--muted); font-weight: 400; }
+
+.wb-item.selected { outline: 2px solid var(--accent); outline-offset: 3px; }
+.wb-item:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.wb-item.editing { cursor: text; user-select: text; }
+.wb-item.editing .wb-text-content { cursor: text; }
+
+.wb-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  background: var(--accent);
+  border: 2px solid #fff;
+  border-radius: 3px;
+  cursor: nwse-resize;
+}
+
+.wb-badge {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+  color: #166534;
+  font-size: 11px;
+  font-weight: 700;
+}
+
 /* ---------- Assistent ---------- */
 
 .sr-only {
