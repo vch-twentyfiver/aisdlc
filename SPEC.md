@@ -8,6 +8,7 @@ Ein kleines Team plant seine Aufgaben gemeinsam an einem Bildschirm, zum Beispie
 
 - Das **Board** zeigt, woran gerade gearbeitet wird.
 - Das **Backlog** sammelt alle Aufgaben, die noch nicht auf dem Board sind. Dort werden sie nach Wichtigkeit sortiert.
+- Das **Reporting** zeigt in Zahlen und Diagrammen, wie es um die Arbeit steht.
 
 Die App läuft ohne Installation und ohne Server direkt im Browser.
 
@@ -66,6 +67,20 @@ Die App läuft ohne Installation und ohne Server direkt im Browser.
 - S7: Ein Klick auf eine Person hebt ihre Karten hervor. Alle anderen Karten werden blass, bleiben aber sichtbar. Ein zweiter Klick oder „Alle“ hebt den Filter auf.
 - S8: Namen werden beim Vergleich großzügig behandelt: „Anna“, „anna“ und „ Anna “ gelten als dieselbe Person. Angezeigt wird die Schreibweise, die zuerst vorkam.
 
+### Nachtrag: Reporting-Seite
+
+Diese Seite kam nach dem ersten Bau dazu (18.12.2026).
+
+- R1: Ein dritter Reiter „Reporting“ öffnet die Seite.
+- R2: **Erledigt** heißt: Die Karte liegt in der letzten Spalte des Boards. Die Seite nennt diese Spalte beim Namen.
+- R3: **Überblick in Zahlen:** Kacheln für Aufgaben gesamt, im Backlog, auf dem Board offen, erledigt (mit Anteil) und überfällig (mit Warnsymbol).
+- R4: **Karten pro Ort:** waagerechte Balken für das Backlog und jede Spalte, mit der Zahl am Balkenende.
+- R5: **Arbeit pro Person:** ein gestapelter Balken pro Person (offen und erledigt), sortiert nach Menge. Überfällige Aufgaben stehen mit Warnsymbol unter dem Namen. „Ohne Person“ erscheint als eigene Zeile.
+- R6: **Verlauf:** Säulen für die letzten 8 Kalenderwochen, je eine für angelegte und eine für erledigte Aufgaben.
+- R7: Jedes Diagramm lässt sich auf eine **Tabelle** umschalten. Zeigt man mit der Maus auf einen Balken oder springt man mit der Tabulator-Taste dorthin, erscheint ein **Hinweis** mit den genauen Werten.
+- R8: Der **Filter nach Person** wirkt auf die Kacheln, „Karten pro Ort“ und den Verlauf. „Arbeit pro Person“ zeigt immer alle, die gefilterte Person ist dort fett.
+- R9: Die App merkt sich, **wann eine Karte erledigt wurde** (siehe Daten: `doneAt`). Verlässt eine Karte die letzte Spalte, wird das Datum gelöscht.
+
 ### Bewusst nicht
 
 Diese Punkte bauen wir absichtlich nicht, damit die App in einer Runde fertig wird:
@@ -76,7 +91,8 @@ Diese Punkte bauen wir absichtlich nicht, damit die App in einer Runde fertig wi
 - Feste Team-Liste mit Personen-Verwaltung (Personen sind Freitext, siehe M5 und S8)
 - Drag & Drop auf Handy und Tablet (dort geht das Verschieben über M10)
 - Drag & Drop zwischen Backlog und Board (dafür gibt es die Knöpfe aus M14 und M15)
-- WIP-Limits, Statistiken, Fortschrittsbalken
+- WIP-Limits, Fortschrittsbalken
+- Reporting über frei wählbare Zeiträume, Ausdruck oder PDF-Export des Reportings
 - Etiketten oder Tags, Unteraufgaben, Kommentare, Dateianhänge
 - Rückgängig machen (Undo), Änderungsverlauf
 - Suche im Text
@@ -104,7 +120,8 @@ Alle Daten liegen als ein Objekt im `localStorage` des Browsers, unter dem Schl�
       "due": "2026-12-20",
       "location": "c2",
       "order": 0,
-      "createdAt": "2026-12-18T10:00:00.000Z"
+      "createdAt": "2026-12-18T10:00:00.000Z",
+      "doneAt": null
     }
   ]
 }
@@ -118,6 +135,7 @@ Alle Daten liegen als ein Objekt im `localStorage` des Browsers, unter dem Schl�
 | `priority` | `"hoch"`, `"mittel"` oder `"niedrig"` |
 | `due` | Datum als `JJJJ-MM-TT` oder `null` |
 | `assignee` | Freitext oder `""` |
+| `doneAt` | Zeitpunkt, seit dem die Karte in der letzten Spalte liegt, sonst `null`. Ältere Exporte ohne dieses Feld bleiben gültig. |
 
 Regeln:
 - IDs werden von der App erzeugt und sind eindeutig.
@@ -143,6 +161,7 @@ Regeln:
 - **Filterleiste:** Personen als farbige Knöpfe (Highlight 2).
 - **Board:** Spalten nebeneinander. Bei vielen Spalten scrollt das Board waagerecht. Jede Spalte hat oben ihren Namen, die Kartenzahl und ein kleines Menü (umbenennen, nach links, nach rechts, löschen).
 - **Backlog:** Eine Liste in voller Breite mit dem Knopf „+ Neue Aufgabe“ oben. Jede Zeile zeigt Titel, Person, Priorität, Datum und den Knopf „Aufs Board“.
+- **Reporting:** oben fünf Kacheln, darunter „Karten pro Ort“ und „Arbeit pro Person“ nebeneinander, darunter der Verlauf in voller Breite. Ruhige Diagramme: Blau für Offen und Angelegt, Orange für Erledigt, Warnsymbol ⚠ für Überfälliges. Jeder Bereich hat einen Knopf „Als Tabelle“.
 - **Bearbeiten-Fenster:** Ein Dialog über der Seite mit allen Feldern, dem Ziel aus M10 sowie den Knöpfen „Speichern“, „Abbrechen“ und „Löschen“.
 - **Gestaltung:** Ruhig und hell, gut lesbar aus etwas Abstand (Bildschirm im Meeting). Priorität hoch ist rot, mittel gelb, niedrig grau. Überfällig wird mit rotem Rand und Datum hervorgehoben.
 - **Sprache:** Alle Texte in der App sind auf Deutsch.
@@ -201,3 +220,12 @@ Die App ist fertig, wenn alle Punkte zutreffen.
 
 **Bedienung**
 - [ ] A20: Eine Karte lässt sich ohne Maus verschieben: mit Tabulator zur Karte, Enter öffnet den Dialog, Ziel wählen, speichern.
+
+**Reporting**
+- [ ] A21: Die Kacheln stimmen mit dem Board überein: gesamt = Backlog + offen auf dem Board + erledigt.
+- [ ] A22: Eine Karte in die letzte Spalte ziehen: „Erledigt“ steigt um 1, und im Verlauf steigt die Erledigt-Säule der aktuellen Woche. Zieht man sie zurück, sinken beide wieder.
+- [ ] A23: „Karten pro Ort“ hat genau eine Zeile für das Backlog und je eine pro Spalte.
+- [ ] A24: „Als Tabelle“ zeigt dieselben Zahlen wie das Diagramm. Ein zweiter Klick zeigt wieder das Diagramm.
+- [ ] A25: Zeigt man mit der Maus auf einen Balken, erscheint ein Hinweis mit Name und genauer Zahl.
+- [ ] A26: Mit Filter „Anna“ zeigen die Kacheln nur Annas Aufgaben, und ein Hinweis nennt den Filter.
+- [ ] A27: Ein alter Export ohne `doneAt` lässt sich weiterhin importieren.

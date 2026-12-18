@@ -155,7 +155,8 @@
         due: typeof k.due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k.due) ? k.due : null,
         location: k.location,
         order: Number.isFinite(k.order) ? k.order : 0,
-        createdAt: typeof k.createdAt === 'string' ? k.createdAt : new Date().toISOString()
+        createdAt: typeof k.createdAt === 'string' ? k.createdAt : new Date().toISOString(),
+        doneAt: typeof k.doneAt === 'string' ? k.doneAt : null
       });
     }
     return { version: 1, columns, cards };
@@ -175,6 +176,7 @@
   }
 
   function saveData() {
+    syncDone();
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
     } catch (e) {
@@ -212,11 +214,29 @@
     if (from !== location) renumber(from);
   }
 
-  function isOverdue(card) {
-    if (!card.due) return false;
+  /** „Erledigt“ heißt: Die Karte liegt in der letzten Spalte des Boards. */
+  function isDone(card) {
     const last = data.columns[data.columns.length - 1];
-    if (last && card.location === last.id) return false;
+    return !!last && card.location === last.id;
+  }
+
+  function isOverdue(card) {
+    if (!card.due || isDone(card)) return false;
     return card.due < todayStr();
+  }
+
+  /** Merkt sich, seit wann eine Karte erledigt ist (für den Verlauf im Reporting). */
+  function syncDone() {
+    const now = new Date().toISOString();
+    for (const card of data.cards) {
+      if (isDone(card)) { if (!card.doneAt) card.doneAt = now; }
+      else card.doneAt = null;
+    }
+  }
+
+  function matchesFilter(card) {
+    if (activeFilter === null) return true;
+    return (card.assignee ? personKey(card.assignee) : NO_PERSON) === activeFilter;
   }
 
   /** Alle Personen aus den Karten: Schlüssel → erste Schreibweise. */
@@ -255,15 +275,16 @@
     renderBacklog(persons);
     renderPersonList(persons);
     renderView();
-    applyFilter();
+    applyFilter(); // zeichnet auch das Reporting
   }
 
   function renderView() {
-    $('#view-board').hidden = currentView !== 'board';
-    $('#view-backlog').hidden = currentView !== 'backlog';
-    $('#tab-board').setAttribute('aria-selected', String(currentView === 'board'));
-    $('#tab-backlog').setAttribute('aria-selected', String(currentView === 'backlog'));
+    for (const view of ['board', 'backlog', 'report']) {
+      $('#view-' + view).hidden = currentView !== view;
+      $('#tab-' + view).setAttribute('aria-selected', String(currentView === view));
+    }
     $('#backlog-tab-count').textContent = String(cardsIn(BACKLOG).length);
+    hideTooltip();
   }
 
   function personChip(card, persons) {
@@ -425,7 +446,277 @@
       node.classList.toggle('dimmed', !match);
       node.classList.toggle('highlighted', activeFilter !== null && match);
     }
+    renderReport();
   }
+
+  // ---------- Reporting ----------
+
+  const reportRoot = $('#report');
+  const tooltip = $('#chart-tooltip');
+  const tableViews = new Set(); // Bereiche, die gerade als Tabelle gezeigt werden
+
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function pct(n, total) { return total ? Math.round((n / total) * 100) + ' %' : '0 %'; }
+
+  /** Breite eines waagerechten Balkens; 48px bleiben rechts frei für die Zahl. */
+  function barWidth(fraction) { return 'width: calc((100% - 48px) * ' + fraction.toFixed(4) + ')'; }
+
+  function renderReport() {
+    const persons = getPersons();
+    const cards = data.cards.filter(matchesFilter);
+    const lastCol = data.columns[data.columns.length - 1];
+    const focused = document.activeElement;
+    const focusedToggle = focused && reportRoot.contains(focused) ? focused.dataset.toggle : null;
+    hideTooltip();
+
+    const filterName = activeFilter === NO_PERSON ? 'Ohne Person' : persons.get(activeFilter);
+
+    reportRoot.replaceChildren(
+      el('div', { class: 'report-head' },
+        el('h2', null, 'Reporting'),
+        el('p', null, lastCol
+          ? 'Als erledigt zählen Karten in der letzten Spalte („' + lastCol.name + '“).'
+          : 'Das Board hat keine Spalte, darum zählt keine Karte als erledigt.'),
+        activeFilter !== null
+          ? el('span', { class: 'report-filter-note' },
+            'Gefiltert nach: ' + filterName + '. „Arbeit pro Person“ zeigt immer alle.')
+          : null
+      ),
+      reportTiles(cards),
+      el('div', { class: 'panel-grid' }, locationPanel(cards), personPanel(persons)),
+      weekPanel(cards)
+    );
+
+    if (focusedToggle) {
+      const btn = reportRoot.querySelector('[data-toggle="' + focusedToggle + '"]');
+      if (btn) btn.focus();
+    }
+  }
+
+  function reportTiles(cards) {
+    const backlog = cards.filter((c) => c.location === BACKLOG).length;
+    const done = cards.filter(isDone).length;
+    const overdue = cards.filter(isOverdue).length;
+    return el('div', { class: 'tiles' },
+      tile('Aufgaben gesamt', cards.length),
+      tile('Im Backlog', backlog),
+      tile('Auf dem Board, offen', cards.length - backlog - done),
+      tile('Erledigt', done, cards.length ? pct(done, cards.length) + ' aller Aufgaben' : null),
+      tile([el('span', { class: 'status-icon', 'aria-hidden': 'true' }, '⚠ '), 'Überfällig'], overdue,
+        overdue ? 'Fälligkeitsdatum überschritten' : 'Nichts überfällig')
+    );
+  }
+
+  function tile(label, value, note) {
+    return el('div', { class: 'tile' },
+      el('div', { class: 'tile-label' }, label),
+      el('div', { class: 'tile-value' }, String(value)),
+      note ? el('div', { class: 'tile-note' }, note) : null
+    );
+  }
+
+  /** Ein Bereich mit Überschrift und Umschalter zwischen Diagramm und Tabelle. */
+  function panel(id, title, subtitle, legendNode, chart, tableNode) {
+    const showTable = tableViews.has(id);
+    return el('section', { class: 'panel', 'aria-labelledby': 'panel-' + id },
+      el('div', { class: 'panel-head' },
+        el('div', null,
+          el('h3', { id: 'panel-' + id }, title),
+          subtitle ? el('p', null, subtitle) : null
+        ),
+        el('button', {
+          type: 'button', class: 'btn small', dataset: { toggle: id }, 'aria-pressed': String(showTable),
+          onclick: () => {
+            if (tableViews.has(id)) tableViews.delete(id); else tableViews.add(id);
+            renderReport();
+          }
+        }, showTable ? 'Als Diagramm' : 'Als Tabelle')
+      ),
+      showTable ? tableNode : [legendNode, chart]
+    );
+  }
+
+  function legend(items) {
+    return el('div', { class: 'legend' }, items.map(([cls, label]) =>
+      el('span', { class: 'legend-item' }, el('span', { class: 'swatch ' + cls, 'aria-hidden': 'true' }), label)));
+  }
+
+  function dataTable(headers, rows) {
+    return el('table', { class: 'data-table' },
+      el('thead', null, el('tr', null, headers.map((h, i) => el('th', { scope: 'col', class: i ? 'num' : null }, h)))),
+      el('tbody', null, rows.map((row) => el('tr', null, row.map((value, i) => (i
+        ? el('td', { class: 'num' }, String(value))
+        : el('th', { scope: 'row' }, value))))))
+    );
+  }
+
+  function tipAttrs(text, cls, style) {
+    return { class: cls, style, tabindex: '0', 'data-tip': text, 'aria-label': text };
+  }
+
+  // Diagramm 1: Karten pro Ort
+  function locationPanel(cards) {
+    const rows = [{ name: 'Backlog', n: cards.filter((c) => c.location === BACKLOG).length }]
+      .concat(data.columns.map((col) => ({ name: col.name, n: cards.filter((c) => c.location === col.id).length })));
+    const total = cards.length;
+    const max = Math.max(1, ...rows.map((r) => r.n));
+
+    const chart = total === 0
+      ? el('p', { class: 'chart-empty' }, 'Noch keine Aufgaben.')
+      : el('div', { class: 'hbar-chart' }, rows.map((r) => el('div', { class: 'hbar-row' },
+        el('div', { class: 'hbar-label', title: r.name }, r.name),
+        el('div', { class: 'hbar-track' },
+          r.n ? el('div', tipAttrs(r.name + ': ' + plural(r.n, 'Karte', 'Karten') + ' (' + pct(r.n, total) + ')',
+            'hbar', barWidth(r.n / max))) : null,
+          el('span', { class: 'hbar-value' }, String(r.n))
+        )
+      )));
+
+    return panel('orte', 'Karten pro Ort', 'Wo liegen die Aufgaben gerade? Zeigt Staus auf einen Blick.',
+      null, chart, dataTable(['Ort', 'Karten', 'Anteil'], rows.map((r) => [r.name, r.n, pct(r.n, total)])));
+  }
+
+  // Diagramm 2: Arbeit pro Person
+  function personStats(key, name) {
+    const cards = data.cards.filter((c) => (c.assignee ? personKey(c.assignee) : NO_PERSON) === key);
+    const done = cards.filter(isDone).length;
+    return { key, name, open: cards.length - done, done, overdue: cards.filter(isOverdue).length };
+  }
+
+  function personPanel(persons) {
+    const rows = [...persons.entries()].map(([key, name]) => personStats(key, name));
+    if (data.cards.some((c) => !c.assignee)) rows.push(personStats(NO_PERSON, 'Ohne Person'));
+    rows.sort((a, b) => (b.open + b.done) - (a.open + a.done) || a.name.localeCompare(b.name, 'de'));
+    const max = Math.max(1, ...rows.map((r) => r.open + r.done));
+
+    const chart = rows.length === 0
+      ? el('p', { class: 'chart-empty' }, 'Noch keine Aufgaben.')
+      : el('div', { class: 'hbar-chart' }, rows.map((r) => {
+        const total = r.open + r.done;
+        return el('div', { class: 'hbar-row' },
+          el('div', { class: 'hbar-label' + (activeFilter === r.key ? ' active' : ''), title: r.name },
+            r.name,
+            r.overdue ? el('span', { class: 'hbar-sub' },
+              el('span', { class: 'status-icon', 'aria-hidden': 'true' }, '⚠ '), r.overdue + ' überfällig') : null
+          ),
+          el('div', { class: 'hbar-track' },
+            el('div', { class: 'stack', style: barWidth(total / max) },
+              r.open ? el('div', tipAttrs(r.name + ': ' + r.open + ' offen', 'stack-seg seg-1', 'flex: ' + r.open + ' 1 0')) : null,
+              r.done ? el('div', tipAttrs(r.name + ': ' + r.done + ' erledigt', 'stack-seg seg-2', 'flex: ' + r.done + ' 1 0')) : null
+            ),
+            el('span', { class: 'hbar-value' }, String(total))
+          )
+        );
+      }));
+
+    return panel('personen', 'Arbeit pro Person', 'Offen heißt: im Backlog oder auf dem Board, aber noch nicht erledigt.',
+      legend([['sw-1', 'Offen'], ['sw-2', 'Erledigt']]), chart,
+      dataTable(['Person', 'Offen', 'Erledigt', 'Überfällig', 'Gesamt'],
+        rows.map((r) => [r.name, r.open, r.done, r.overdue, r.open + r.done])));
+  }
+
+  // Diagramm 3: Verlauf über die Zeit
+  function isoWeek(date) {
+    const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+    const day = d.getUTCDay() || 7;
+    d.setUTCDate(d.getUTCDate() + 4 - day);
+    const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+    return Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+  }
+
+  function shortDate(d) { return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.'; }
+
+  /** Die letzten n Kalenderwochen (Montag bis Sonntag), die aktuelle zuletzt. */
+  function lastWeeks(n) {
+    const now = new Date();
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+    const weeks = [];
+    for (let i = n - 1; i >= 0; i--) {
+      const start = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - 7 * i);
+      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7);
+      const sunday = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+      weeks.push({ start, end, label: 'KW ' + isoWeek(start), range: shortDate(start) + '–' + shortDate(sunday) });
+    }
+    return weeks;
+  }
+
+  function inWeek(iso, week) {
+    const t = new Date(iso);
+    return t >= week.start && t < week.end;
+  }
+
+  /** Runde Achsenschritte: 1, 2, 5, 10, 20, … */
+  function niceScale(max) {
+    const raw = Math.max(max, 4) / 4;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+    return { step, top: Math.max(step, Math.ceil(max / step) * step) };
+  }
+
+  function columnBar(value, top, cls, text) {
+    return value
+      ? el('div', tipAttrs(text, 'col ' + cls, 'height:' + ((value / top) * 100).toFixed(2) + '%'))
+      : el('div', { class: 'col', 'aria-hidden': 'true' }); // hält den Platz frei
+  }
+
+  function weekPanel(cards) {
+    const weeks = lastWeeks(8).map((w) => Object.assign(w, {
+      created: cards.filter((c) => inWeek(c.createdAt, w)).length,
+      done: cards.filter((c) => c.doneAt && inWeek(c.doneAt, w)).length
+    }));
+    const { step, top } = niceScale(Math.max(...weeks.map((w) => Math.max(w.created, w.done))));
+    const ticks = [];
+    for (let v = 0; v <= top; v += step) ticks.push(v);
+    const at = (v) => 'bottom:' + ((v / top) * 100).toFixed(2) + '%';
+
+    const chart = el('div', { class: 'col-chart', role: 'group', 'aria-label': 'Angelegte und erledigte Aufgaben pro Woche' },
+      el('div', { class: 'col-axis', 'aria-hidden': 'true' }, ticks.map((v) => el('span', { style: at(v) }, String(v)))),
+      el('div', { class: 'col-plot' },
+        ticks.filter((v) => v > 0).map((v) => el('div', { class: 'gridline', style: at(v) })),
+        el('div', { class: 'col-groups' }, weeks.map((w) => el('div', { class: 'col-group' },
+          columnBar(w.created, top, 'seg-1', w.label + ' (' + w.range + '): ' + plural(w.created, 'Aufgabe', 'Aufgaben') + ' angelegt'),
+          columnBar(w.done, top, 'seg-2', w.label + ' (' + w.range + '): ' + plural(w.done, 'Aufgabe', 'Aufgaben') + ' erledigt')
+        )))
+      ),
+      el('div', { class: 'col-xlabels', 'aria-hidden': 'true' },
+        weeks.map((w, i) => el('span', { class: i === weeks.length - 1 ? 'current' : null }, w.label)))
+    );
+
+    return panel('verlauf', 'Verlauf der letzten 8 Wochen',
+      'Angelegte und erledigte Aufgaben pro Kalenderwoche. Das Erledigt-Datum wird seit Einführung des Reportings mitgeschrieben.',
+      legend([['sw-1', 'Angelegt'], ['sw-2', 'Erledigt']]), chart,
+      dataTable(['Woche', 'Angelegt', 'Erledigt'], weeks.map((w) => [w.label + ' (' + w.range + ')', w.created, w.done])));
+  }
+
+  // Hinweise beim Zeigen mit der Maus oder beim Fokus mit der Tastatur
+  function showTooltip(text, x, y) {
+    tooltip.textContent = text;
+    tooltip.hidden = false;
+    const r = tooltip.getBoundingClientRect();
+    let left = x + 12;
+    let top = y - r.height - 12;
+    if (left + r.width > window.innerWidth - 8) left = x - r.width - 12;
+    if (top < 8) top = y + 16;
+    tooltip.style.left = Math.max(8, left) + 'px';
+    tooltip.style.top = top + 'px';
+  }
+
+  function hideTooltip() { tooltip.hidden = true; }
+
+  reportRoot.addEventListener('mousemove', (e) => {
+    const target = e.target.closest('[data-tip]');
+    if (target) showTooltip(target.dataset.tip, e.clientX, e.clientY);
+    else hideTooltip();
+  });
+  reportRoot.addEventListener('mouseleave', hideTooltip);
+  reportRoot.addEventListener('focusin', (e) => {
+    const target = e.target.closest('[data-tip]');
+    if (!target) return;
+    const r = target.getBoundingClientRect();
+    showTooltip(target.dataset.tip, r.left + r.width / 2, r.top);
+  });
+  reportRoot.addEventListener('focusout', hideTooltip);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTooltip(); });
 
   // ---------- Fokus ----------
 
@@ -497,7 +788,8 @@
         id: newId('k'),
         location,
         order: nextOrder(location),
-        createdAt: new Date().toISOString()
+        createdAt: new Date().toISOString(),
+        doneAt: null
       }, values);
       data.cards.push(card);
     }
@@ -854,6 +1146,7 @@
 
   $('#tab-board').addEventListener('click', () => { currentView = 'board'; renderView(); });
   $('#tab-backlog').addEventListener('click', () => { currentView = 'backlog'; renderView(); });
+  $('#tab-report').addEventListener('click', () => { currentView = 'report'; renderView(); });
   $('#btn-new').addEventListener('click', () => openCardDialog(null));
   $('#btn-new-backlog').addEventListener('click', () => openCardDialog(null));
   $('#btn-export').addEventListener('click', exportData);
@@ -868,5 +1161,6 @@
 
   // ---------- Start ----------
 
+  saveData(); // trägt bei älteren Daten das Feld „erledigt am“ nach
   render();
 })();
