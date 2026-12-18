@@ -9,6 +9,7 @@ Ein kleines Team plant seine Aufgaben gemeinsam an einem Bildschirm, zum Beispie
 - Das **Board** zeigt, woran gerade gearbeitet wird.
 - Das **Backlog** sammelt alle Aufgaben, die noch nicht auf dem Board sind. Dort werden sie nach Wichtigkeit sortiert.
 - Das **Reporting** zeigt in Zahlen und Diagrammen, wie es um die Arbeit steht.
+- Das **Whiteboard** ist eine freie Fläche für Ideen, zum Beispiel im Brainstorming. Gute Ideen werden mit einem Klick zur Aufgabe.
 
 Die App läuft ohne Installation und ohne Server direkt im Browser.
 
@@ -101,6 +102,21 @@ Dieser Teil kam nach dem Reporting dazu (18.12.2026). Der Assistent arbeitet **o
 - C5: Versteht er eine Frage nicht, sagt er das freundlich und verweist auf die Vorschläge.
 - C6: Der Gesprächsverlauf wird nicht gespeichert. Nach dem Neuladen beginnt er neu.
 
+### Nachtrag: Whiteboard
+
+Dieser Teil kam nach dem Assistenten dazu (18.12.2026).
+
+- W1: Ein vierter Reiter „Whiteboard“ öffnet eine große Fläche (3000 × 2000 Pixel, scrollbar). Der Personen-Filter ist dort ausgeblendet.
+- W2: **Mehrere Whiteboards:** Auswahlliste, „+ Neu“, umbenennen und löschen (mit Rückfrage). Beim ersten Öffnen gibt es „Whiteboard 1“. Wird das letzte gelöscht, entsteht ein neues, leeres.
+- W3: **Werkzeuge:** Auswählen, Notiz, Rechteck, Ellipse, Text, Pfeil. Ein Klick auf die Fläche setzt das Element, danach kann man sofort schreiben. Ein Doppelklick auf eine freie Stelle setzt eine Notiz.
+- W4: Elemente lassen sich **verschieben** (ziehen), in der **Größe ändern** (Griff unten rechts) und **beschriften** (Doppelklick oder Enter). Escape oder Strg + Enter beendet das Schreiben. Ein leeres Textfeld verschwindet wieder.
+- W5: **Pfeile** zieht man von einem Element zu einem anderen. Sie hängen an den Elementen und wandern beim Verschieben mit. Ein Pfeil lässt sich anklicken und löschen. Löscht man ein Element, verschwinden seine Pfeile.
+- W6: **Farben:** 7 Farben für Notizen und Formen. Die gewählte Farbe gilt für das ausgewählte Element und für neue Elemente.
+- W7: **Als Aufgabe:** Die erste Textzeile wird zum Titel, der Rest zur Beschreibung. Die Aufgabe landet im Backlog, und das Element zeigt „✓ Aufgabe“.
+- W8: **Rückgängig und Wiederholen:** Strg + Z und Strg + Y (oder Knöpfe) für die letzten 50 Schritte auf dem aktuellen Whiteboard. Beim Wechsel des Whiteboards beginnt die Liste neu.
+- W9: **Tastatur:** Tab springt zu Elementen, Pfeiltasten verschieben (10 Pixel, mit Umschalt 1 Pixel), Entf löscht, Escape hebt die Auswahl auf. Kürzel: V, N, R, E, T, P für die Werkzeuge.
+- W10: Whiteboards werden mit den übrigen Daten im Browser gespeichert und sind in Export und Import enthalten.
+
 ### Bewusst nicht
 
 Diese Punkte bauen wir absichtlich nicht, damit die App in einer Runde fertig wird:
@@ -114,8 +130,9 @@ Diese Punkte bauen wir absichtlich nicht, damit die App in einer Runde fertig wi
 - WIP-Limits, Fortschrittsbalken
 - Reporting über frei wählbare Zeiträume, Ausdruck oder PDF-Export des Reportings
 - Ein KI-Chatbot (bräuchte Server und geheimen Schlüssel) und Änderungen am Board per Chat
+- Auf dem Whiteboard: Freihand-Zeichnen, Zoomen, Bilder einfügen, Speichern als Bild, mehrere Elemente gleichzeitig auswählen, gemeinsames Arbeiten von mehreren Geräten
 - Etiketten oder Tags, Unteraufgaben, Kommentare, Dateianhänge
-- Rückgängig machen (Undo), Änderungsverlauf
+- Rückgängig machen auf Board und Backlog (gibt es nur auf dem Whiteboard, siehe W8), Änderungsverlauf
 - Ein eigenes Suchfeld auf dem Board (gesucht wird nur über den Assistenten, siehe C3)
 - Dunkles Design (Dark Mode), mehrere Sprachen
 
@@ -157,6 +174,29 @@ Alle Daten liegen als ein Objekt im `localStorage` des Browsers, unter dem Schl�
 | `due` | Datum als `JJJJ-MM-TT` oder `null` |
 | `assignee` | Freitext oder `""` |
 | `doneAt` | Zeitpunkt, seit dem die Karte in der letzten Spalte liegt, sonst `null`. Ältere Exporte ohne dieses Feld bleiben gültig. |
+| `whiteboards` | Liste der Whiteboards (siehe unten). Ältere Exporte ohne dieses Feld bleiben gültig. |
+
+Aufbau eines Whiteboards:
+
+```json
+{
+  "id": "w1",
+  "name": "Retro Dezember",
+  "createdAt": "2026-12-18T10:00:00.000Z",
+  "items": [
+    { "id": "i1", "type": "note", "x": 200, "y": 120, "w": 180, "h": 140,
+      "text": "Idee A\nDetails", "color": "gelb", "cardId": "k7" }
+  ],
+  "arrows": [
+    { "id": "a1", "from": "i1", "to": "i2" }
+  ]
+}
+```
+
+- `type`: `"note"`, `"rect"`, `"ellipse"` oder `"text"`
+- `color`: `gelb`, `orange`, `rosa`, `gruen`, `blau`, `lila` oder `grau`
+- `cardId`: die Aufgabe, die aus dem Element entstanden ist, sonst `null`
+- Beim Import werden fehlerhafte Elemente und Pfeile ohne gültige Enden einzeln weggelassen. Der Rest wird übernommen.
 
 Regeln:
 - IDs werden von der App erzeugt und sind eindeutig.
@@ -259,3 +299,13 @@ Die App ist fertig, wenn alle Punkte zutreffen.
 - [ ] A32: Ein Klick auf eine Aufgabe in einer Antwort öffnet sie im Bearbeiten-Fenster.
 - [ ] A33: Eine unbekannte Frage („Wie wird das Wetter?“) bekommt eine freundliche Antwort mit Hinweis auf „Hilfe“.
 - [ ] A34: Der runde Knopf verdeckt im Backlog und im Reporting keinen Inhalt, auch ganz unten nicht.
+
+**Whiteboard**
+- [ ] A35: Beim ersten Öffnen gibt es „Whiteboard 1“. Notiz-Werkzeug wählen und auf die Fläche klicken: Die Notiz erscheint, und man kann sofort schreiben.
+- [ ] A36: Ein Pfeil von einer Notiz zu einem Rechteck bleibt verbunden, wenn man die Notiz verschiebt.
+- [ ] A37: Strg + Z macht das Verschieben rückgängig, Strg + Y stellt es wieder her.
+- [ ] A38: Am Griff unten rechts lässt sich die Größe ändern.
+- [ ] A39: „→ Als Aufgabe“ bei einer Notiz mit zwei Zeilen legt im Backlog eine Aufgabe an (Zeile 1 = Titel, Zeile 2 = Beschreibung), und die Notiz zeigt „✓ Aufgabe“.
+- [ ] A40: Ein angeklickter Pfeil lässt sich mit Entf löschen, und Strg + Z holt ihn zurück.
+- [ ] A41: Ein zweites Whiteboard lässt sich anlegen. Beim Hin- und Herwechseln bleibt der Inhalt beider erhalten, auch nach dem Neuladen.
+- [ ] A42: Export und anschließender Import stellen auch die Whiteboards vollständig wieder her.

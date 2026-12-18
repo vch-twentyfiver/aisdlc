@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Kanban-Board</title>
   <!-- ?v=… bei jeder Änderung an style.css oder app.js erhöhen, damit der Browser die neue Datei lädt -->
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <header class="app-header">
@@ -17,6 +17,7 @@
         Backlog <span class="tab-count" id="backlog-tab-count">0</span>
       </button>
       <button type="button" class="tab" role="tab" id="tab-report" aria-controls="view-report" aria-selected="false">Reporting</button>
+      <button type="button" class="tab" role="tab" id="tab-whiteboard" aria-controls="view-whiteboard" aria-selected="false">Whiteboard</button>
     </nav>
 
     <div class="header-actions">
@@ -52,6 +53,56 @@
 
     <section id="view-report" class="view" role="tabpanel" aria-labelledby="tab-report" hidden>
       <div class="report" id="report"></div>
+    </section>
+
+    <section id="view-whiteboard" class="view" role="tabpanel" aria-labelledby="tab-whiteboard" hidden>
+      <div class="wb">
+        <div class="wb-bar">
+          <div class="wb-group">
+            <label class="sr-only" for="wb-select">Whiteboard wählen</label>
+            <select id="wb-select" class="wb-select"></select>
+            <button type="button" class="btn small" id="wb-new">+ Neu</button>
+            <button type="button" class="icon-btn" id="wb-rename" title="Whiteboard umbenennen" aria-label="Whiteboard umbenennen">✎</button>
+            <button type="button" class="icon-btn" id="wb-delete" title="Whiteboard löschen" aria-label="Whiteboard löschen">✕</button>
+          </div>
+
+          <div class="wb-group wb-tools" role="toolbar" aria-label="Werkzeuge">
+            <button type="button" class="wb-tool" data-tool="select" title="Auswählen und verschieben (V)"><span aria-hidden="true">↖</span> Auswählen</button>
+            <button type="button" class="wb-tool" data-tool="note" title="Haftnotiz (N)"><span aria-hidden="true">▤</span> Notiz</button>
+            <button type="button" class="wb-tool" data-tool="rect" title="Rechteck (R)"><span aria-hidden="true">▭</span> Rechteck</button>
+            <button type="button" class="wb-tool" data-tool="ellipse" title="Ellipse (E)"><span aria-hidden="true">◯</span> Ellipse</button>
+            <button type="button" class="wb-tool" data-tool="text" title="Text (T)"><span aria-hidden="true">T</span> Text</button>
+            <button type="button" class="wb-tool" data-tool="arrow" title="Pfeil zwischen zwei Elementen (P)"><span aria-hidden="true">→</span> Pfeil</button>
+          </div>
+
+          <div class="wb-group wb-colors" id="wb-colors" role="group" aria-label="Farbe"></div>
+
+          <div class="wb-group">
+            <button type="button" class="icon-btn" id="wb-undo" title="Rückgängig (Strg + Z)" aria-label="Rückgängig">↶</button>
+            <button type="button" class="icon-btn" id="wb-redo" title="Wiederholen (Strg + Y)" aria-label="Wiederholen">↷</button>
+            <button type="button" class="btn small" id="wb-to-task" title="Text des ausgewählten Elements als Aufgabe ins Backlog legen">→ Als Aufgabe</button>
+            <button type="button" class="btn small danger" id="wb-remove" title="Ausgewähltes Element löschen (Entf)">Löschen</button>
+          </div>
+        </div>
+
+        <p class="wb-hint" id="wb-hint" aria-live="polite"></p>
+
+        <div class="wb-scroll" id="wb-scroll">
+          <div class="wb-canvas" id="wb-canvas" data-tool="select">
+            <svg class="wb-arrows" id="wb-arrows" aria-hidden="true">
+              <defs>
+                <marker id="wb-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M0 0 L10 5 L0 10 z" fill="#475569"/>
+                </marker>
+                <marker id="wb-head-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M0 0 L10 5 L0 10 z" fill="#2563eb"/>
+                </marker>
+              </defs>
+            </svg>
+            <div class="wb-items" id="wb-items"></div>
+          </div>
+        </div>
+      </div>
     </section>
   </main>
 
@@ -141,7 +192,7 @@
     <form id="name-form" novalidate>
       <h2 id="name-dialog-title">Neue Spalte</h2>
       <label class="field">
-        <span>Name der Spalte</span>
+        <span id="name-label">Name der Spalte</span>
         <input type="text" id="name-input" maxlength="40" autocomplete="off" required>
       </label>
       <p class="form-error" id="name-error" role="alert" hidden></p>
@@ -156,6 +207,6 @@
   <datalist id="person-list"></datalist>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

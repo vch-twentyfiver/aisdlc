@@ -13,6 +13,22 @@
   const PRIORITIES = ['hoch', 'mittel', 'niedrig'];
   const PRIORITY_LABEL = { hoch: 'Hoch', mittel: 'Mittel', niedrig: 'Niedrig' };
 
+  // Whiteboard
+  const WB_TYPES = ['note', 'rect', 'ellipse', 'text'];
+  const WB_TYPE_LABEL = { note: 'Notiz', rect: 'Rechteck', ellipse: 'Ellipse', text: 'Text' };
+  const WB_SIZES = { note: [180, 140], rect: [180, 100], ellipse: [170, 110], text: [220, 50] };
+  const WB_W = 3000;
+  const WB_H = 2000;
+  const WB_COLORS = {
+    gelb:   { name: 'Gelb',   fill: '#fef08a', light: '#fefce8', dark: '#ca8a04' },
+    orange: { name: 'Orange', fill: '#fed7aa', light: '#fff7ed', dark: '#ea580c' },
+    rosa:   { name: 'Rosa',   fill: '#fbcfe8', light: '#fdf2f8', dark: '#db2777' },
+    gruen:  { name: 'Grün',   fill: '#bbf7d0', light: '#f0fdf4', dark: '#16a34a' },
+    blau:   { name: 'Blau',   fill: '#bfdbfe', light: '#eff6ff', dark: '#2563eb' },
+    lila:   { name: 'Lila',   fill: '#ddd6fe', light: '#f5f3ff', dark: '#7c3aed' },
+    grau:   { name: 'Grau',   fill: '#e5e7eb', light: '#f9fafb', dark: '#4b5563' }
+  };
+
   // ---------- Zustand ----------
 
   let data = loadData();
@@ -121,7 +137,49 @@
         { id: newId('c'), name: 'In Arbeit' },
         { id: newId('c'), name: 'Erledigt' }
       ],
-      cards: []
+      cards: [],
+      whiteboards: []
+    };
+  }
+
+  function clampNum(value, min, max, fallback) {
+    return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
+  }
+
+  /** Prüft ein Whiteboard. Fehlerhafte Elemente werden weggelassen statt alles abzulehnen. */
+  function validateBoard(b) {
+    if (!b || typeof b.id !== 'string' || !b.id || typeof b.name !== 'string') return null;
+    const ids = new Set();
+    const items = [];
+    for (const it of Array.isArray(b.items) ? b.items : []) {
+      if (!it || typeof it.id !== 'string' || !it.id || ids.has(it.id) || !WB_TYPES.includes(it.type)) continue;
+      ids.add(it.id);
+      const w = clampNum(it.w, 40, WB_W, WB_SIZES[it.type][0]);
+      const h = clampNum(it.h, 30, WB_H, WB_SIZES[it.type][1]);
+      items.push({
+        id: it.id,
+        type: it.type,
+        x: clampNum(it.x, 0, WB_W - w, 0),
+        y: clampNum(it.y, 0, WB_H - h, 0),
+        w, h,
+        text: typeof it.text === 'string' ? it.text.slice(0, 2000) : '',
+        color: WB_COLORS[it.color] ? it.color : 'gelb',
+        cardId: typeof it.cardId === 'string' ? it.cardId : null
+      });
+    }
+    const arrowIds = new Set();
+    const arrows = [];
+    for (const a of Array.isArray(b.arrows) ? b.arrows : []) {
+      if (!a || typeof a.id !== 'string' || arrowIds.has(a.id) || !ids.has(a.from) || !ids.has(a.to) || a.from === a.to) continue;
+      arrowIds.add(a.id);
+      arrows.push({ id: a.id, from: a.from, to: a.to });
+    }
+    return {
+      id: b.id,
+      name: b.name.trim() || 'Whiteboard',
+      createdAt: typeof b.createdAt === 'string' ? b.createdAt : new Date().toISOString(),
+      items,
+      arrows
     };
   }
 
@@ -159,7 +217,18 @@
         doneAt: typeof k.doneAt === 'string' ? k.doneAt : null
       });
     }
-    return { version: 1, columns, cards };
+
+    // Whiteboards sind optional, damit ältere Exporte gültig bleiben
+    const boardIds = new Set();
+    const whiteboards = [];
+    for (const b of Array.isArray(obj.whiteboards) ? obj.whiteboards : []) {
+      const board = validateBoard(b);
+      if (board && !boardIds.has(board.id)) {
+        boardIds.add(board.id);
+        whiteboards.push(board);
+      }
+    }
+    return { version: 1, columns, cards, whiteboards };
   }
 
   function loadData() {
@@ -279,12 +348,17 @@
   }
 
   function renderView() {
-    for (const view of ['board', 'backlog', 'report']) {
+    for (const view of ['board', 'backlog', 'report', 'whiteboard']) {
       $('#view-' + view).hidden = currentView !== view;
       $('#tab-' + view).setAttribute('aria-selected', String(currentView === view));
     }
+    document.body.dataset.view = currentView;
     $('#backlog-tab-count').textContent = String(cardsIn(BACKLOG).length);
     hideTooltip();
+    if (currentView === 'whiteboard') {
+      ensureBoard();
+      renderWhiteboard();
+    }
   }
 
   function personChip(card, persons) {
@@ -981,6 +1055,666 @@
     assistantInput.value = '';
   });
 
+  // ---------- Whiteboard ----------
+
+  const wbSelect = $('#wb-select');
+  const wbCanvas = $('#wb-canvas');
+  const wbItems = $('#wb-items');
+  const wbArrows = $('#wb-arrows');
+  const wbScroll = $('#wb-scroll');
+  const wbHint = $('#wb-hint');
+  const WB_HINTS = {
+    select: 'Klicken: auswählen · Ziehen: verschieben · Doppelklick: Text schreiben · Ecke unten rechts: Größe ändern · Entf: löschen · Doppelklick auf freie Fläche: neue Notiz',
+    note: 'Klicken Sie auf die Fläche, um eine Notiz zu setzen.',
+    rect: 'Klicken Sie auf die Fläche, um ein Rechteck zu setzen.',
+    ellipse: 'Klicken Sie auf die Fläche, um eine Ellipse zu setzen.',
+    text: 'Klicken Sie auf die Fläche, um einen Text zu setzen.',
+    arrow: 'Ziehen Sie von einer Notiz oder Form zu einer anderen. Escape beendet das Pfeil-Werkzeug.'
+  };
+
+  const wb = {
+    boardId: null,
+    tool: 'select',
+    color: 'gelb',
+    selected: null,   // { kind: 'item' | 'arrow', id }
+    editing: null,    // Element, dessen Text gerade bearbeitet wird
+    drag: null,       // Verschieben oder Größe ändern
+    arrowDraft: null, // Pfeil, der gerade gezogen wird
+    undo: [],
+    redo: []
+  };
+
+  function wbReset() {
+    if (wb.editing) wb.editing.listeners.abort();
+    wb.selected = null;
+    wb.editing = null;
+    wb.drag = null;
+    wb.arrowDraft = null;
+    wb.undo = [];
+    wb.redo = [];
+  }
+
+  function currentBoard() {
+    let board = data.whiteboards.find((b) => b.id === wb.boardId);
+    if (!board && data.whiteboards.length) {
+      board = data.whiteboards[0];
+      wb.boardId = board.id;
+      wbReset();
+    }
+    return board || null;
+  }
+
+  function newBoard(name) {
+    return { id: newId('w'), name, createdAt: new Date().toISOString(), items: [], arrows: [] };
+  }
+
+  function ensureBoard() {
+    if (!data.whiteboards.length) {
+      data.whiteboards.push(newBoard('Whiteboard 1'));
+      saveData();
+    }
+    return currentBoard();
+  }
+
+  function itemById(id) {
+    const board = currentBoard();
+    return board ? board.items.find((i) => i.id === id) : null;
+  }
+
+  function itemNodeById(id) {
+    return wbItems.querySelector('[data-id="' + CSS.escape(id) + '"]');
+  }
+
+  function selectedItem() {
+    return wb.selected && wb.selected.kind === 'item' ? itemById(wb.selected.id) : null;
+  }
+
+  // Rückgängig: vor jeder Änderung wird der Stand des Whiteboards gemerkt
+  function snapshot(board) { return JSON.stringify({ items: board.items, arrows: board.arrows }); }
+
+  function pushUndo(snap) {
+    wb.undo.push(snap);
+    if (wb.undo.length > 50) wb.undo.shift();
+    wb.redo = [];
+  }
+
+  function change(mutate) {
+    const board = currentBoard();
+    if (!board) return;
+    pushUndo(snapshot(board));
+    mutate(board);
+    saveData();
+    renderWhiteboard();
+  }
+
+  function applySnapshot(board, snap) {
+    const state = JSON.parse(snap);
+    board.items = state.items;
+    board.arrows = state.arrows;
+    saveData();
+    renderWhiteboard();
+  }
+
+  function undo() {
+    finishEditing(); // eine laufende Textänderung zählt als eigener Schritt
+    const board = currentBoard();
+    if (!board || !wb.undo.length) return;
+    wb.redo.push(snapshot(board));
+    applySnapshot(board, wb.undo.pop());
+  }
+
+  function redo() {
+    finishEditing();
+    const board = currentBoard();
+    if (!board || !wb.redo.length) return;
+    wb.undo.push(snapshot(board));
+    applySnapshot(board, wb.redo.pop());
+  }
+
+  // --- Anzeige ---
+
+  function colorStyle(key) {
+    const c = WB_COLORS[key] || WB_COLORS.gelb;
+    return '--c:' + c.fill + ';--c-light:' + c.light + ';--c-dark:' + c.dark;
+  }
+
+  function itemLabel(item) {
+    return WB_TYPE_LABEL[item.type] + ': ' + (item.text.trim() || 'leer');
+  }
+
+  function itemNode(item) {
+    const selected = !!wb.selected && wb.selected.kind === 'item' && wb.selected.id === item.id;
+    return el('div', {
+      class: 'wb-item wb-' + item.type + (selected ? ' selected' : ''),
+      dataset: { id: item.id },
+      tabindex: '0',
+      role: 'group',
+      'aria-label': itemLabel(item),
+      style: 'left:' + item.x + 'px;top:' + item.y + 'px;width:' + item.w + 'px;height:' + item.h + 'px;' + colorStyle(item.color)
+    },
+      el('div', { class: 'wb-text-content' }, item.text),
+      item.cardId && findCard(item.cardId) ? el('span', { class: 'wb-badge', title: 'Ist als Aufgabe angelegt' }, '✓ Aufgabe') : null,
+      selected ? el('div', { class: 'wb-handle', 'aria-hidden': 'true' }) : null
+    );
+  }
+
+  function renderWhiteboard() {
+    const board = currentBoard();
+    wbSelect.replaceChildren(...data.whiteboards.map((b) => el('option', { value: b.id }, b.name)));
+    if (board) wbSelect.value = board.id;
+
+    if (wb.selected) {
+      const exists = board && (wb.selected.kind === 'item'
+        ? board.items.some((i) => i.id === wb.selected.id)
+        : board.arrows.some((a) => a.id === wb.selected.id));
+      if (!exists) wb.selected = null;
+    }
+
+    wbItems.replaceChildren(...(board ? board.items.map(itemNode) : []));
+    drawArrows();
+    updateToolbar();
+  }
+
+  /** Markiert die Auswahl, ohne alles neu zu zeichnen (sonst gehen Doppelklicks verloren). */
+  function applySelection() {
+    for (const node of wbItems.children) {
+      const on = !!wb.selected && wb.selected.kind === 'item' && wb.selected.id === node.dataset.id;
+      node.classList.toggle('selected', on);
+      const handle = node.querySelector('.wb-handle');
+      if (on && !handle) node.append(el('div', { class: 'wb-handle', 'aria-hidden': 'true' }));
+      if (!on && handle) handle.remove();
+    }
+    drawArrows();
+    updateToolbar();
+  }
+
+  function updateToolbar() {
+    for (const btn of document.querySelectorAll('.wb-tool')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.tool === wb.tool));
+    }
+    wbCanvas.dataset.tool = wb.tool;
+    const item = selectedItem();
+    const activeColor = item && item.type !== 'text' ? item.color : wb.color;
+    for (const sw of document.querySelectorAll('.wb-swatch')) {
+      sw.setAttribute('aria-pressed', String(sw.dataset.color === activeColor));
+    }
+    $('#wb-undo').disabled = !wb.undo.length;
+    $('#wb-redo').disabled = !wb.redo.length;
+    $('#wb-remove').disabled = !wb.selected;
+    $('#wb-to-task').disabled = !(item && item.text.trim());
+    $('#wb-delete').disabled = !currentBoard();
+    $('#wb-rename').disabled = !currentBoard();
+    wbHint.textContent = WB_HINTS[wb.tool];
+  }
+
+  // --- Pfeile ---
+
+  const svgNs = wbArrows.namespaceURI;
+  function svgEl(tag, attrs) {
+    const node = document.createElementNS(svgNs, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    return node;
+  }
+
+  /** Punkt auf dem Rand eines Elements in Richtung (tx, ty), plus kleiner Abstand. */
+  function edgePoint(item, tx, ty, gap) {
+    const cx = item.x + item.w / 2;
+    const cy = item.y + item.h / 2;
+    const dx = tx - cx;
+    const dy = ty - cy;
+    const len = Math.hypot(dx, dy);
+    if (len < 1) return [cx, cy];
+    let t;
+    if (item.type === 'ellipse') {
+      t = 1 / Math.sqrt((dx / (item.w / 2)) ** 2 + (dy / (item.h / 2)) ** 2);
+    } else {
+      t = Math.min(Math.abs(dx) > 0.001 ? (item.w / 2) / Math.abs(dx) : Infinity,
+        Math.abs(dy) > 0.001 ? (item.h / 2) / Math.abs(dy) : Infinity);
+    }
+    return [cx + dx * t + (dx / len) * gap, cy + dy * t + (dy / len) * gap];
+  }
+
+  function drawArrows() {
+    wbArrows.querySelectorAll('.wb-arrow, .wb-draft').forEach((n) => n.remove());
+    const board = currentBoard();
+    if (!board) return;
+
+    for (const arrow of board.arrows) {
+      const from = itemById(arrow.from);
+      const to = itemById(arrow.to);
+      if (!from || !to) continue;
+      const [x1, y1] = edgePoint(from, to.x + to.w / 2, to.y + to.h / 2, 4);
+      const [x2, y2] = edgePoint(to, from.x + from.w / 2, from.y + from.h / 2, 6);
+      const selected = !!wb.selected && wb.selected.kind === 'arrow' && wb.selected.id === arrow.id;
+      const g = svgEl('g', { class: 'wb-arrow' + (selected ? ' selected' : ''), 'data-arrow-id': arrow.id });
+      g.append(
+        svgEl('line', { x1, y1, x2, y2, class: 'wb-arrow-hit' }),
+        svgEl('line', { x1, y1, x2, y2, class: 'wb-arrow-line', 'marker-end': selected ? 'url(#wb-head-sel)' : 'url(#wb-head)' })
+      );
+      wbArrows.append(g);
+    }
+
+    if (wb.arrowDraft) {
+      const from = itemById(wb.arrowDraft.from);
+      if (from) {
+        const [x1, y1] = edgePoint(from, wb.arrowDraft.x, wb.arrowDraft.y, 4);
+        wbArrows.append(svgEl('line', {
+          x1, y1, x2: wb.arrowDraft.x, y2: wb.arrowDraft.y, class: 'wb-draft', 'marker-end': 'url(#wb-head-sel)'
+        }));
+      }
+    }
+  }
+
+  // --- Werkzeuge und Farben ---
+
+  function setTool(tool) {
+    wb.tool = tool;
+    wb.arrowDraft = null;
+    updateToolbar();
+    drawArrows();
+  }
+
+  $('#wb-colors').append(...Object.entries(WB_COLORS).map(([key, c]) => el('button', {
+    type: 'button',
+    class: 'wb-swatch',
+    dataset: { color: key },
+    style: colorStyle(key),
+    title: c.name,
+    'aria-label': 'Farbe ' + c.name,
+    onclick: () => {
+      wb.color = key;
+      const item = selectedItem();
+      if (item && item.type !== 'text' && item.color !== key) {
+        change(() => { item.color = key; });
+      } else {
+        updateToolbar();
+      }
+    }
+  })));
+
+  for (const btn of document.querySelectorAll('.wb-tool')) {
+    btn.addEventListener('click', () => setTool(btn.dataset.tool));
+  }
+
+  // --- Elemente anlegen, bearbeiten, löschen ---
+
+  function addItem(type, cx, cy) {
+    const [w, h] = WB_SIZES[type];
+    const item = {
+      id: newId('i'),
+      type,
+      x: Math.min(WB_W - w, Math.max(0, Math.round(cx - w / 2))),
+      y: Math.min(WB_H - h, Math.max(0, Math.round(cy - h / 2))),
+      w, h,
+      text: '',
+      color: type === 'text' ? 'grau' : wb.color,
+      cardId: null
+    };
+    wb.selected = { kind: 'item', id: item.id };
+    change((board) => board.items.push(item));
+    setTool('select');
+    startEditing(item.id);
+  }
+
+  function startEditing(id) {
+    const node = itemNodeById(id);
+    const item = itemById(id);
+    if (!node || !item) return;
+    finishEditing();
+    const content = node.querySelector('.wb-text-content');
+    const listeners = new AbortController(); // entfernt alle Listener am Ende der Bearbeitung
+    const signal = listeners.signal;
+    wb.editing = { id, before: snapshot(currentBoard()), listeners };
+    node.classList.add('editing');
+    content.setAttribute('contenteditable', 'true');
+    content.setAttribute('role', 'textbox');
+    content.setAttribute('aria-multiline', 'true');
+    content.setAttribute('aria-label', 'Text von ' + WB_TYPE_LABEL[item.type]);
+    content.focus();
+    const range = document.createRange();
+    range.selectNodeContents(content);
+    range.collapse(false);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    content.addEventListener('blur', finishEditing, { signal });
+    content.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+        e.preventDefault();
+        e.stopPropagation();
+        finishEditing();
+        node.focus();
+      }
+    }, { signal });
+    // Nur reinen Text einfügen, keine Formatierungen
+    content.addEventListener('paste', (e) => {
+      e.preventDefault();
+      document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+    }, { signal });
+  }
+
+  function finishEditing() {
+    const ed = wb.editing;
+    if (!ed) return;
+    wb.editing = null;
+    ed.listeners.abort();
+    const node = itemNodeById(ed.id);
+    const board = currentBoard();
+    const item = itemById(ed.id);
+    if (!node || !item || !board) return;
+
+    const content = node.querySelector('.wb-text-content');
+    const text = content.innerText.replace(/\u00a0/g, ' ').replace(/\n+$/, '').slice(0, 2000);
+    content.removeAttribute('contenteditable');
+    content.removeAttribute('role');
+    content.removeAttribute('aria-multiline');
+    content.removeAttribute('aria-label');
+    node.classList.remove('editing');
+
+    if (item.type === 'text' && !text.trim()) {
+      // Leeres Textfeld wieder entfernen
+      board.items = board.items.filter((i) => i.id !== item.id);
+      board.arrows = board.arrows.filter((a) => a.from !== item.id && a.to !== item.id);
+      if (wb.selected && wb.selected.id === item.id) wb.selected = null;
+      node.remove();
+      pushUndo(ed.before);
+      saveData();
+      drawArrows();
+      updateToolbar();
+      return;
+    }
+    if (text !== item.text) {
+      pushUndo(ed.before);
+      item.text = text;
+      saveData();
+    }
+    content.textContent = item.text;
+    node.setAttribute('aria-label', itemLabel(item));
+    updateToolbar();
+  }
+
+  function removeSelected() {
+    const sel = wb.selected;
+    if (!sel) return;
+    wb.selected = null;
+    change((board) => {
+      if (sel.kind === 'item') {
+        board.items = board.items.filter((i) => i.id !== sel.id);
+        board.arrows = board.arrows.filter((a) => a.from !== sel.id && a.to !== sel.id);
+      } else {
+        board.arrows = board.arrows.filter((a) => a.id !== sel.id);
+      }
+    });
+  }
+
+  function noteToTask() {
+    finishEditing();
+    const item = selectedItem();
+    if (!item || !item.text.trim()) return;
+    if (item.cardId && findCard(item.cardId) &&
+      !confirm('Diese Notiz liegt schon als Aufgabe im Board. Noch eine Aufgabe daraus anlegen?')) return;
+
+    const lines = item.text.trim().split('\n');
+    const title = lines[0].trim().slice(0, 200);
+    const card = {
+      id: newId('k'),
+      title,
+      description: lines.slice(1).join('\n').trim(),
+      assignee: '',
+      priority: 'mittel',
+      due: null,
+      location: BACKLOG,
+      order: nextOrder(BACKLOG),
+      createdAt: new Date().toISOString(),
+      doneAt: null
+    };
+    data.cards.push(card);
+    change(() => { item.cardId = card.id; });
+    render();
+    showToast('„' + title + '“ liegt jetzt als Aufgabe im Backlog.');
+  }
+
+  // --- Maus und Stift ---
+
+  /** Mauszeiger festhalten, damit das Ziehen auch außerhalb des Elements weiterläuft. */
+  function capturePointer(e) {
+    try { wbCanvas.setPointerCapture(e.pointerId); } catch (err) { /* nicht schlimm */ }
+  }
+
+  function canvasPoint(e) {
+    const r = wbCanvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  wbCanvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const board = currentBoard();
+    if (!board) return;
+    // Klick in das gerade bearbeitete Textfeld: normal weiterschreiben
+    if (wb.editing && e.target.closest('[contenteditable]')) return;
+    finishEditing();
+
+    const pt = canvasPoint(e);
+    const itemEl = e.target.closest('.wb-item');
+    const arrowEl = e.target.closest('[data-arrow-id]');
+
+    if (WB_TYPES.includes(wb.tool)) {
+      e.preventDefault();
+      addItem(wb.tool, pt.x, pt.y);
+      return;
+    }
+
+    if (wb.tool === 'arrow') {
+      e.preventDefault();
+      if (!itemEl) return;
+      wb.arrowDraft = { from: itemEl.dataset.id, x: pt.x, y: pt.y };
+      capturePointer(e);
+      drawArrows();
+      return;
+    }
+
+    if (itemEl) {
+      const item = itemById(itemEl.dataset.id);
+      if (!item) return;
+      wb.selected = { kind: 'item', id: item.id };
+      applySelection();
+      itemEl.focus({ preventScroll: true });
+      e.preventDefault(); // kein Markieren von Text beim Ziehen
+      wb.drag = {
+        id: item.id,
+        resizing: e.target.classList.contains('wb-handle'),
+        startX: pt.x,
+        startY: pt.y,
+        orig: { x: item.x, y: item.y, w: item.w, h: item.h },
+        snap: snapshot(board),
+        moved: false
+      };
+      capturePointer(e);
+      return;
+    }
+
+    wb.selected = arrowEl ? { kind: 'arrow', id: arrowEl.getAttribute('data-arrow-id') } : null;
+    applySelection();
+  });
+
+  wbCanvas.addEventListener('pointermove', (e) => {
+    const pt = canvasPoint(e);
+    if (wb.arrowDraft) {
+      wb.arrowDraft.x = pt.x;
+      wb.arrowDraft.y = pt.y;
+      drawArrows();
+      return;
+    }
+    const d = wb.drag;
+    if (!d) return;
+    const dx = pt.x - d.startX;
+    const dy = pt.y - d.startY;
+    if (!d.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+    d.moved = true;
+    const item = itemById(d.id);
+    const node = itemNodeById(d.id);
+    if (!item || !node) return;
+    if (d.resizing) {
+      item.w = Math.min(WB_W - item.x, Math.max(60, Math.round(d.orig.w + dx)));
+      item.h = Math.min(WB_H - item.y, Math.max(36, Math.round(d.orig.h + dy)));
+      node.style.width = item.w + 'px';
+      node.style.height = item.h + 'px';
+    } else {
+      item.x = Math.min(WB_W - item.w, Math.max(0, Math.round(d.orig.x + dx)));
+      item.y = Math.min(WB_H - item.h, Math.max(0, Math.round(d.orig.y + dy)));
+      node.style.left = item.x + 'px';
+      node.style.top = item.y + 'px';
+    }
+    drawArrows();
+  });
+
+  function endPointer(e) {
+    if (wb.arrowDraft) {
+      const draft = wb.arrowDraft;
+      wb.arrowDraft = null;
+      const hit = e.type === 'pointerup' ? document.elementFromPoint(e.clientX, e.clientY) : null;
+      const toEl = hit && hit.closest ? hit.closest('.wb-item') : null;
+      const board = currentBoard();
+      if (board && toEl && toEl.dataset.id !== draft.from &&
+        !board.arrows.some((a) => a.from === draft.from && a.to === toEl.dataset.id)) {
+        const arrow = { id: newId('a'), from: draft.from, to: toEl.dataset.id };
+        wb.selected = { kind: 'arrow', id: arrow.id };
+        change((b) => b.arrows.push(arrow));
+      } else {
+        drawArrows();
+      }
+      return;
+    }
+    const d = wb.drag;
+    wb.drag = null;
+    if (d && d.moved) {
+      pushUndo(d.snap);
+      saveData();
+      updateToolbar();
+    }
+  }
+  wbCanvas.addEventListener('pointerup', endPointer);
+  wbCanvas.addEventListener('pointercancel', endPointer);
+
+  wbCanvas.addEventListener('dblclick', (e) => {
+    if (wb.tool !== 'select') return;
+    const itemEl = e.target.closest('.wb-item');
+    if (itemEl) {
+      startEditing(itemEl.dataset.id);
+    } else if (!e.target.closest('[data-arrow-id]')) {
+      const pt = canvasPoint(e);
+      addItem('note', pt.x, pt.y);
+    }
+  });
+
+  // Mit Tab auf ein Element springen wählt es aus
+  wbItems.addEventListener('focusin', (e) => {
+    const itemEl = e.target.closest('.wb-item');
+    if (!itemEl || wb.editing) return;
+    if (!wb.selected || wb.selected.id !== itemEl.dataset.id) {
+      wb.selected = { kind: 'item', id: itemEl.dataset.id };
+      applySelection();
+    }
+  });
+
+  // --- Tastatur ---
+
+  document.addEventListener('keydown', (e) => {
+    if (currentView !== 'whiteboard' || wb.editing) return;
+    if (document.querySelector('dialog[open]')) return;
+    const t = e.target;
+    if (t && t.closest && t.closest('input, textarea, select, [contenteditable], #assistant-panel')) return;
+
+    const key = e.key.toLowerCase();
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
+    if (ctrl && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); redo(); return; }
+    if (ctrl || e.altKey) return;
+
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (wb.selected) { e.preventDefault(); removeSelected(); }
+      return;
+    }
+    if (e.key === 'Escape') {
+      wb.selected = null;
+      setTool('select');
+      applySelection();
+      return;
+    }
+    const item = selectedItem();
+    if (e.key === 'Enter' && item) {
+      e.preventDefault();
+      startEditing(item.id);
+      return;
+    }
+    const moves = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+    if (moves[key] && item) {
+      e.preventDefault();
+      const step = e.shiftKey ? 1 : 10;
+      change(() => {
+        item.x = Math.min(WB_W - item.w, Math.max(0, item.x + moves[key][0] * step));
+        item.y = Math.min(WB_H - item.h, Math.max(0, item.y + moves[key][1] * step));
+      });
+      const node = itemNodeById(item.id);
+      if (node) node.focus({ preventScroll: true });
+      return;
+    }
+    const tools = { v: 'select', n: 'note', r: 'rect', e: 'ellipse', t: 'text', p: 'arrow' };
+    if (tools[key] && !e.shiftKey) setTool(tools[key]);
+  });
+
+  // --- Whiteboards verwalten ---
+
+  wbSelect.addEventListener('change', () => {
+    finishEditing();
+    wb.boardId = wbSelect.value;
+    wbReset();
+    renderWhiteboard();
+    wbScroll.scrollTo(0, 0);
+  });
+
+  $('#wb-new').addEventListener('click', async () => {
+    finishEditing();
+    const name = await askName('Neues Whiteboard', 'Whiteboard ' + (data.whiteboards.length + 1), 'Name des Whiteboards');
+    if (!name) return;
+    const board = newBoard(name);
+    data.whiteboards.push(board);
+    wb.boardId = board.id;
+    wbReset();
+    saveData();
+    renderWhiteboard();
+    wbScroll.scrollTo(0, 0);
+  });
+
+  $('#wb-rename').addEventListener('click', async () => {
+    const board = currentBoard();
+    if (!board) return;
+    const name = await askName('Whiteboard umbenennen', board.name, 'Name des Whiteboards');
+    if (!name) return;
+    board.name = name;
+    saveData();
+    renderWhiteboard();
+  });
+
+  $('#wb-delete').addEventListener('click', () => {
+    const board = currentBoard();
+    if (!board) return;
+    if (!confirm('Whiteboard „' + board.name + '“ löschen? Alles darauf geht verloren. Aufgaben im Board bleiben erhalten.')) return;
+    data.whiteboards = data.whiteboards.filter((b) => b.id !== board.id);
+    wb.boardId = null;
+    wbReset();
+    ensureBoard();
+    saveData();
+    renderWhiteboard();
+    showToast('Whiteboard „' + board.name + '“ gelöscht.');
+  });
+
+  $('#wb-undo').addEventListener('click', undo);
+  $('#wb-redo').addEventListener('click', redo);
+  $('#wb-remove').addEventListener('click', removeSelected);
+  $('#wb-to-task').addEventListener('click', noteToTask);
+
   // ---------- Fokus ----------
 
   function focusCard(id) {
@@ -1089,10 +1823,11 @@
 
   let nameResolve = null;
 
-  function askName(title, initial) {
+  function askName(title, initial, label) {
     return new Promise((resolve) => {
       nameResolve = resolve;
       $('#name-dialog-title').textContent = title;
+      $('#name-label').textContent = label || 'Name der Spalte';
       nameInput.value = initial || '';
       nameError.hidden = true;
       nameDialog.showModal();
@@ -1397,6 +2132,7 @@
       if (!confirm('Aktuelle Daten werden ersetzt. Fortfahren?')) return;
       data = parsed;
       activeFilter = null;
+      wbReset();
       saveData();
       render();
       showToast('Import erfolgreich: ' + data.cards.length + ' Karten, ' + data.columns.length + ' Spalten.');
@@ -1410,6 +2146,7 @@
   $('#tab-board').addEventListener('click', () => { currentView = 'board'; renderView(); });
   $('#tab-backlog').addEventListener('click', () => { currentView = 'backlog'; renderView(); });
   $('#tab-report').addEventListener('click', () => { currentView = 'report'; renderView(); });
+  $('#tab-whiteboard').addEventListener('click', () => { currentView = 'whiteboard'; renderView(); });
   $('#btn-new').addEventListener('click', () => openCardDialog(null));
   $('#btn-new-backlog').addEventListener('click', () => openCardDialog(null));
   $('#btn-export').addEventListener('click', exportData);
@@ -1417,8 +2154,9 @@
 
   // Wenn die App in einem zweiten Tab etwas ändert, hier nachziehen statt zu überschreiben
   window.addEventListener('storage', (e) => {
-    if (e.key !== STORAGE_KEY || drag) return;
+    if (e.key !== STORAGE_KEY || drag || wb.drag || wb.editing) return;
     data = loadData();
+    wbReset();
     render();
   });
 
