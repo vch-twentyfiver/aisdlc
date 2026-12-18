@@ -3,9 +3,124 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Hallo!</title>
+  <title>Kanban-Board</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h1>Hallo</h1>
+  <header class="app-header">
+    <h1 class="app-title">Kanban-Board</h1>
+
+    <nav class="tabs" role="tablist" aria-label="Ansicht wählen">
+      <button type="button" class="tab" role="tab" id="tab-board" aria-controls="view-board" aria-selected="true">Board</button>
+      <button type="button" class="tab" role="tab" id="tab-backlog" aria-controls="view-backlog" aria-selected="false">
+        Backlog <span class="tab-count" id="backlog-tab-count">0</span>
+      </button>
+    </nav>
+
+    <div class="header-actions">
+      <button type="button" class="btn primary" id="btn-new">+ Neue Aufgabe</button>
+      <button type="button" class="btn" id="btn-export" title="Alle Daten als Datei herunterladen">Export</button>
+      <button type="button" class="btn" id="btn-import" title="Daten aus einer Export-Datei laden">Import</button>
+      <input type="file" id="import-file" accept=".json,application/json" hidden>
+    </div>
+  </header>
+
+  <div class="filter-bar">
+    <span class="filter-label" id="filter-label">Person:</span>
+    <div class="filter-chips" id="filter-chips" role="group" aria-labelledby="filter-label"></div>
+  </div>
+
+  <main>
+    <section id="view-board" class="view" role="tabpanel" aria-labelledby="tab-board">
+      <div class="board" id="board"></div>
+    </section>
+
+    <section id="view-backlog" class="view" role="tabpanel" aria-labelledby="tab-backlog" hidden>
+      <div class="backlog">
+        <div class="backlog-head">
+          <div>
+            <h2>Backlog</h2>
+            <p class="backlog-hint"><span id="backlog-count">0 Aufgaben</span> · sortiert nach Priorität, dann nach Fälligkeit</p>
+          </div>
+          <button type="button" class="btn primary" id="btn-new-backlog">+ Neue Aufgabe</button>
+        </div>
+        <ul class="backlog-list" id="backlog-list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- Dialog: Aufgabe anlegen oder bearbeiten -->
+  <dialog id="card-dialog" aria-labelledby="card-dialog-title">
+    <form id="card-form" novalidate>
+      <h2 id="card-dialog-title">Neue Aufgabe</h2>
+
+      <label class="field">
+        <span>Titel <span class="required" aria-hidden="true">*</span></span>
+        <input type="text" id="f-title" maxlength="200" autocomplete="off" required>
+      </label>
+
+      <label class="field">
+        <span>Beschreibung</span>
+        <textarea id="f-description" rows="4"></textarea>
+      </label>
+
+      <div class="field-row">
+        <label class="field">
+          <span>Zuständige Person</span>
+          <input type="text" id="f-assignee" list="person-list" maxlength="60" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>Priorität</span>
+          <select id="f-priority">
+            <option value="hoch">Hoch</option>
+            <option value="mittel">Mittel</option>
+            <option value="niedrig">Niedrig</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="field-row">
+        <label class="field">
+          <span>Fällig am</span>
+          <input type="date" id="f-due">
+        </label>
+        <label class="field">
+          <span>Liegt in</span>
+          <select id="f-location"></select>
+        </label>
+      </div>
+
+      <p class="form-error" id="f-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn danger" id="f-delete">Löschen</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="f-cancel">Abbrechen</button>
+        <button type="submit" class="btn primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dialog: Spalte anlegen oder umbenennen -->
+  <dialog id="name-dialog" aria-labelledby="name-dialog-title">
+    <form id="name-form" novalidate>
+      <h2 id="name-dialog-title">Neue Spalte</h2>
+      <label class="field">
+        <span>Name der Spalte</span>
+        <input type="text" id="name-input" maxlength="40" autocomplete="off" required>
+      </label>
+      <p class="form-error" id="name-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="name-cancel">Abbrechen</button>
+        <button type="submit" class="btn primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <datalist id="person-list"></datalist>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
 </body>
 </html>
