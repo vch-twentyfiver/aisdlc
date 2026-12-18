@@ -15,6 +15,7 @@
       <button type="button" class="tab" role="tab" id="tab-backlog" aria-controls="view-backlog" aria-selected="false">
         Backlog <span class="tab-count" id="backlog-tab-count">0</span>
       </button>
+      <button type="button" class="tab" role="tab" id="tab-report" aria-controls="view-report" aria-selected="false">Reporting</button>
     </nav>
 
     <div class="header-actions">
@@ -47,7 +48,13 @@
         <ul class="backlog-list" id="backlog-list"></ul>
       </div>
     </section>
+
+    <section id="view-report" class="view" role="tabpanel" aria-labelledby="tab-report" hidden>
+      <div class="report" id="report"></div>
+    </section>
   </main>
+
+  <div class="chart-tooltip" id="chart-tooltip" role="tooltip" hidden></div>
 
   <!-- Dialog: Aufgabe anlegen oder bearbeiten -->
   <dialog id="card-dialog" aria-labelledby="card-dialog-title">
